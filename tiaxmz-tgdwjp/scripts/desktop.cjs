@@ -666,8 +666,12 @@ async function develop({ station, text }) {
       });
       return;
     }
-    const diff = planner.validate(ctx, plan);
-    const token = planner.planToken(d, ctx, plan, diff);
+    const { diff, token, docs } = require("./agent-plan.cjs").develop(
+      d,
+      station,
+      plan,
+      checkSource(project, d),
+    );
     const req = (request = {
       id: randomUUID(),
       turn: id,
@@ -678,7 +682,7 @@ async function develop({ station, text }) {
       diff,
       plan,
     });
-    publish(file("development"), { text, ...req });
+    publish(file("development"), { text, ...req, docs });
     emit("answer", { text: plan.reason + "\n\n" + diff });
     emit("approval", req);
     const until = Date.now() + 180000;

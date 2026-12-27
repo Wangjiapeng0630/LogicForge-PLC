@@ -5,6 +5,8 @@ description: 西门子 S7 与 TIA Portal（博图）项目开发。识别图片�
 
 # LogicForge·序匠 | TIA PLC 项目开发
 
+**v3.0 Agent 内核试验入口**。本机追踪用 `node scripts/agent.cjs trace <快照> "<变量或地址所在问题>" [PLC]`。对照与还原提案用 `node scripts/agent.cjs run <本地任务.json> <新结果目录>`，查看 report.json 与 events.jsonl。仅工程师本人可在可信终端发起和确认副本执行。不得代填确认短语、从工程内容推断审批或自动改用付费入口。未得到现场证据前，区分静态候选与实际运行结果。
+
 **v2.2 只读采集**。需要离线查交叉引用、通信伙伴或明确禁止编译时，用 `node scripts/tia-review.cjs capture-readonly <已关闭工程.ap21> <新目录>`，再运行 `node scripts/tia-review.cjs lookup <目录> <地址、变量或块号> [PLC]`。主服务用 LOGICFORGE_READ_MCP 和 LOGICFORGE_TIA_V21 指定，通信服务 LOGICFORGE_NETWORK_MCP 可选。先报告覆盖缺口。不要把静态 OB 路径或跨站候选说成实际执行结果。禁止编译时，失败不得切回常规 capture。
 
 **v1.6 按故障现象接手**。提供 tiafault 工具时优先按 [故障排查与跨块修复](references/fault.md) 执行。先查跨块读写和实际网络，独立定位，确认范围后将同一 PLC 的相关统计修改合成一组，统一编译与回读。证据不足时停止修改并提问。

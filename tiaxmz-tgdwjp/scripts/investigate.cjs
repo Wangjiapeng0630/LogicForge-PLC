@@ -200,7 +200,7 @@ function laterWriter(s, current, writer) {
   );
 }
 function findRoots(s, q, automatic) {
-  if (!automatic && s.crossRefs) {
+  if (!automatic && s.tags) {
     const rank = (r) =>
       s.blocks.find((b) => b.id === r.id)?.route === "unconfirmed" ? 1 : 0;
     const exact = s.refs.filter(
@@ -248,7 +248,8 @@ function analyze(dir, query, station = "", automatic = false, indexed) {
   const q = query.trim(),
     universe = indexed || stations(dir, ""),
     all = universe.filter((s) => !station || norm(s.plc) === norm(station));
-  const origins = [],
+  const links = [],
+    origins = [],
     nativeRows = [];
   if (!all.length || (station && all.length !== 1))
     throw Error("未唯一定位站点，请核对 PLC 名称。");
@@ -338,6 +339,7 @@ function analyze(dir, query, station = "", automatic = false, indexed) {
     if (!automatic && s.crossRefs) {
       const x = proof.lookup(s, universe, q);
       origins.push(...x.lines);
+      links.push(...(x.links || []));
       nativeRows.push(...x.nativeRows);
       for (const [plc, term] of x.actions) action(plc, term);
       if (!s.crossRefs.complete)
@@ -412,7 +414,16 @@ function analyze(dir, query, station = "", automatic = false, indexed) {
         loc(x) +
         "   " +
         (op?.summary || x.symbol + " ← " + x.op + (x.pin ? "." + x.pin : ""));
-      edges.push({ depth, line, route: pathText || "未确认 OB 调用路径" });
+      edges.push({
+        depth,
+        line,
+        plc: s.plc,
+        id: x.id,
+        n: x.n,
+        symbol: x.symbol,
+        inputs: op?.inputs || [],
+        route: pathText || "未确认 OB 调用路径",
+      });
       if (op) {
         for (const n of op.notes) notes.push(loc(x) + "   " + n);
         for (const input of op.inputs) {
@@ -453,6 +464,7 @@ function analyze(dir, query, station = "", automatic = false, indexed) {
         : rows.length
           ? "找到 " + rows.length + " 条记录"
           : "未找到匹配项",
+    links: links.slice(0, 12),
     origins: origins.slice(0, 12),
     nativeRows: nativeRows.slice(0, 24),
     omitted,

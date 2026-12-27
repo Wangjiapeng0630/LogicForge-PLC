@@ -270,7 +270,7 @@ function changes(before, after, old, current, station) {
               : !r.has(n)
                 ? "移除网络"
                 : "网络变化",
-          excerpt(from, to),
+          { ...excerpt(from, to), id, n },
           id + (n && r.has(n) ? " N" + n : ""),
         );
         if (contexts.length < 6 && n && to.length)

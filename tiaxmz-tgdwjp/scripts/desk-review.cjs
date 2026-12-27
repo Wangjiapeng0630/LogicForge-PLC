@@ -128,13 +128,7 @@ function localLookup(
     throw Error("输入的站名和已选站点不同，请先切换或取消站点。");
   const plc = station || typed;
   if (structured)
-    return require("./investigate.cjs").analyze(
-      snapshot,
-      term,
-      plc,
-      false,
-      indexed,
-    );
+    return require("./agent-tools.cjs").lookup(snapshot, term, plc, indexed);
   const { total, hits, next, limits } = require("./fault-map.cjs").trace(
     snapshot,
     term,

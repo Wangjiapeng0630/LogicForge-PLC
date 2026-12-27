@@ -83,14 +83,23 @@ function serve(dir, extra = null) {
               ? m.params.protocolVersion
               : "2025-06-18",
             capabilities: { tools: {} },
-            serverInfo: { name: "tiareview", version: "1.3.0" },
+            serverInfo: extra?.serverInfo ?? {
+              name: "tiareview",
+              version: "1.3.0",
+            },
           };
           break;
         case "ping":
           result = {};
           break;
         case "tools/list":
-          result = { tools: extra ? [...tools, ...extra.tools] : tools };
+          result = {
+            tools: extra?.exclusive
+              ? extra.tools
+              : extra
+                ? [...tools, ...extra.tools]
+                : tools,
+          };
           break;
         case "tools/call":
           {

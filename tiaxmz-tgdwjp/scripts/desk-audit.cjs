@@ -260,4 +260,4 @@ function auditCopy(root, input, data, current) {
     };
   }
 }
-module.exports = { auditScope, auditCopy };
+module.exports = { auditScope, auditCopy, auditDevelopment };

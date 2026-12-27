@@ -287,6 +287,8 @@ async function importBatch(config, folder, base, items, engine = withEngine) {
   const events = path.join(folder, "audit.json");
   const result = await engine(async (call, version) => {
     const run = async (op, a = {}) => {
+      if (op === "ImportFromDocuments" || op === "SaveProject")
+        config.guard?.();
       const event = {
         op,
         time: new Date().toISOString(),
@@ -362,7 +364,9 @@ async function importBatch(config, folder, base, items, engine = withEngine) {
       const baseline = await run("CompileAndDiagnosePlc", args);
       save(path.join(folder, "baseline.json"), baseline);
       requireThat(
-        baseline.errorCount === p.compile.errorCount &&
+        (!config.guard ||
+          (baseline.state === "Success" && baseline.warningCount === 0)) &&
+          baseline.errorCount === p.compile.errorCount &&
           Number.isInteger(baseline.warningCount),
         "编译基线与快照不符",
       );
@@ -376,9 +380,13 @@ async function importBatch(config, folder, base, items, engine = withEngine) {
         fs.writeFileSync(path.join(draft, path.basename(before)), wanted);
         staged.push({ b, draft, before, wanted });
       }
-      for (const { b, draft } of staged) {
+      for (const { b, draft, wanted } of staged) {
         const blockPath = b.blockPath;
         await check();
+        requireThat(
+          read(path.join(draft, b.name + ".s7dcl")) === wanted,
+          "导入稿发生变化",
+        );
         const imp = await run("ImportFromDocuments", {
           ...args,
           groupPath: blockPath.slice(0, -b.name.length - 1),

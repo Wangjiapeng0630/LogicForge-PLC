@@ -53,7 +53,8 @@ function pointer(raw) {
   return "%" + area.toUpperCase() + (w ? w + byte : byte + "." + bit);
 }
 function incoming(s, all, tags, query) {
-  const lines = [],
+  const links = [],
+    lines = [],
     actions = [];
   for (const origin of all)
     for (const tr of origin.transfers) {
@@ -86,6 +87,20 @@ function incoming(s, all, tags, query) {
       const labels = sender.tags.filter((t) => norm(t.address) === norm(src));
       const label = labels.length === 1 ? labels[0].name : "";
       const call = origin.blocks.find((b) => b.id === tr.id);
+      links.push({
+        plc: origin.plc,
+        id: tr.id,
+        n: tr.n,
+        slot: tr.slot,
+        op: tr.op,
+        connection: tr.connection,
+        from,
+        src,
+        label,
+        to: s.plc,
+        dst,
+        route: route(call),
+      });
       lines.push(
         origin.plc +
           " " +
@@ -113,7 +128,7 @@ function incoming(s, all, tags, query) {
       );
       actions.push([origin.plc, tr.id + " N" + tr.n], [from, label || src]);
     }
-  return { lines, actions };
+  return { lines, actions, links };
 }
 
 function lookup(s, all, q) {

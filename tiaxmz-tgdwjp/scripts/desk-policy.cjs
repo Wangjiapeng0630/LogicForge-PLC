@@ -56,6 +56,7 @@ function guarded(dir, cfg, run) {
   let turn = null,
     reads = 0,
     seen = new Set(),
+    pages = new Map(),
     preview = null;
   const core = service(dir, cfg, (p) => approval(dir, turn, p), run);
   return {
@@ -67,6 +68,7 @@ function guarded(dir, cfg, run) {
         turn = current.id;
         reads = 0;
         seen.clear();
+        pages.clear();
         preview = null;
       }
       if (name === "status") return core.call(name, a);
@@ -98,7 +100,10 @@ function guarded(dir, cfg, run) {
         name === "trace"
           ? await core.call(name, a)
           : execute(cfg.snapshot, name, a);
-      if (name === "network" && !a.offset) seen.add(key(a));
+      if (name === "network" && (a.offset ?? 0) === (pages.get(key(a)) ?? 0)) {
+        if (result.next === null) seen.add(key(a));
+        else pages.set(key(a), result.next);
+      }
       return {
         ...result,
         remaining: limit - reads,

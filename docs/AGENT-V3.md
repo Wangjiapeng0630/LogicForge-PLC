@@ -1,0 +1,81 @@
+# LogicForge·序匠 | Agent 内核 v3.0.0-alpha.1
+
+> AI 可以提出方案，但工程师保留决定权；自动化可以提高效率，但责任不能被自动化。
+
+这是开发分支的命令行内核。桌面和安装器仍标为 v2.2。可在 Node.js 22+ 上对已有快照做追踪、对照和提案。重新读取工程、编译或执行还需要 Windows、TIA Portal V21、Openness 权限和本地 MCP。安装路径和服务版本见桌面手册。第三方软件没有打包。
+
+## 先试本机追踪
+
+在仓库根目录执行。命令行包中也有 scripts 目录，使用便携包时将第一行改为 `$agent = '.\scripts\agent.cjs'`。
+
+```powershell
+$agent = '.\tiaxmz-tgdwjp\scripts\agent.cjs'
+node $agent trace 'D:\Review\snapshot' 'PLC_1 的 %MW1074 是谁写入的？'
+```
+
+替换站名和地址。整个过程只读本地快照。具备通信证据时沿单元素直接指针追查 GET / PUT，显示上游运算与 OB 调用路径。同名或多站命中时请根据返回的候选缩小范围。这里使用名称、地址和结构化引用规则，不能理解任意自然语言。没有经过核验的伙伴时，不按同地址推断跨站写入。
+
+### 两种采集
+
+都选择有权使用、已经关闭的完整 .ap21 工程，输出必须是工程外**尚不存在**的目录，父目录要已存在。
+
+```powershell
+# 只读采集，服务为 TiaMcpServer 2.7.13 V21，通信服务为可选的 Czarnak 4.8.0
+$env:LOGICFORGE_TIA_V21 = 'D:\Siemens\Portal V21'
+$env:LOGICFORGE_READ_MCP = 'D:\MCP\2.7.13\runtime\v21\TiaMcpServer.exe'
+$env:LOGICFORGE_NETWORK_MCP = 'D:\MCP\4.8.0\TiaMcpServer.exe'
+node $agent capture 'D:\Plant\Plant.ap21' 'D:\Review\snapshot'
+
+# 常规采集，使用本机 mimocode.jsonc 中的 tia-portal 服务配置
+node $agent compile-copy 'D:\Plant\Plant.ap21' 'D:\Review\baseline'
+```
+
+第一种不编译，包含交叉引用并可选读取连接信息。此类快照不能接入模型或执行，作为参考快照时同样生效。第二种会在隔离临时副本逐站编译、导出，适合建立开发基线。两种命令都不调用模型。不能把任一快照的结果直接套在其他版本上。采集结束请检查 gaps、每站编译状态和未读块。项目可能含上位机等未覆盖设备。
+
+## 离线任务和审计
+
+在 D:\Review 保存 task.json。路径相对任务文件解析。示例仅在两个快照分别来自当前工程和你指定的参考版本时使用。只想看差异时改用 compare。
+
+```json
+{
+  "goal": "对照参考版，检查生产统计程序的变化并生成还原提案",
+  "mode": "restore",
+  "input": "../Plant/Plant.ap21",
+  "snapshot": "baseline",
+  "reference": "reference"
+}
+```
+
+```powershell
+node $agent run D:\Review\task.json D:\Review\result-1
+```
+
+| mode | 需要的数据 | 本地输出 |
+|---|---|---|
+| overview | snapshot 和 goal | 设备、站点、缺口、编译状态 |
+| trace（默认） | 目标描述，可加 plc、term | 变量来源、上游运算、调用影响 |
+| impact | plc、id，如 FC8 | 分页读块，追踪静态调用者 |
+| compare | reference，可指定 plc | from 为参考版，to 为当前版 |
+| restore | reference 和 input | 定位差异、读完网络、检查候选完整块与参考版逐字一致 |
+| proposal | proposal 对象 | 校验给定方案，生成完整原稿、候选稿、风险及回退说明 |
+
+结果目录中 report.json 保存状态、证据摘要和提案，events.jsonl 包含实际工具观察。工程快照、原文、路径及变量可能敏感，不应随仓库或日志公开。每次运行建立独立会话，工具默认上限 48 次。哈希用于比对变化，不能证明来源可信。应使用自己采集并妥善保管的快照。
+
+### 模型与工具
+
+- `node $agent serve D:\Review\task.json` 在标准输入输出上提供 MCP 工具。宿主可以读取、检索、追踪、比较和提案。compare 仅在加载参考时出现。服务不提供审批、执行、任意路径读取或原始 TIA 调用。外部宿主拥有的其他工具不受此服务控制。
+- `node $agent mimo D:\Review\task.json D:\Review\model-1` 是单独的**付费模型入口**，会把目标和选取的工程数据传给 MiMoCode。仅在获准披露、已配置模型和额度时运行。默认 run 不切换到此入口。模型按 goal 自主选择调查动作，不会按 mode 自动执行。每轮只允许 read、ask、finish、propose，最多 12 轮。工程数据作为观察传递。检测到工具权限未隔离、响应异常或超时会停止。真实付费会话尚未验证。
+- agent-core.cjs 提供 session、local 和 drive。可注入 next 回调实现其他提供方。模型只收到目标、站点、工具描述、上次观察及剩余预算。追问返回 needs_input，补充需求后重新启动。暂未实现持久化对话恢复。
+
+### 提案权限
+
+- L0 读取和追踪。L1 输出具体差异。通用 documents 接受已读完整块的 plc、id、hash 和替换全文 text。只作人工评审，未做通用语法校验，绝不导入。
+- patch 仍只支持同站静态可达 LAD FC 的受限统计输入替换，最多 12 处。develop 复用桌面已有的统计建块规则，先验证完整 LAD OB1、Int MW 输入和名称，生成新 DB、1 至 4 个 FC 与末尾调用。此阶段未开放任意 SCL、FB、设备组态、驱动输出或联锁修改。
+- L2 需要在本机控制台显式给 run 或 mimo 增加 `--review`。它重新生成提案，展示本次完整差异。工程师核对范围、设备、输入、公式及回退后输入本轮确认短语。不要通过机器人或脚本代替人工批准。超时、拒绝、跨会话重放和基线变化都会阻止本次导入。默认没有 --review。服务端 propose 不能直接调用执行器。
+- 仅在全新独立副本执行。目标站编译、保存前回读、重开复编和回读通过后再采集全站复查。只有 execution/result.json 中 accepted 为 true 且 audit.ok 为 true 才表示离线验收通过。编译报错或范围漂移时保留诊断并停止，不自动接受新语义。未验证的副本不要使用。回退时保留原基线，弃用本轮副本。
+- 本机执行器、文件目录、程序和 MCP 需可信。上述边界针对新内核的工具协议，不替代计算机权限控制。旧版桌面、单网络修复和宿主直接提供的工程工具尚未全部迁移。
+- 无原工程写入或在线下载入口。离线编译和静态可达都不能证明实机行为。现场另行验证扫描顺序、复位条件、数值边界、通信触发与错误状态、HMI 写入、联锁及异常恢复。
+
+## 自动验证
+
+在源码仓库用 `node --test tests/agent.test.cjs` 验证内核，用 `npm test -- --full --windows` 执行全套回归。测试不发送模型请求，审批与导入测试使用模拟服务。

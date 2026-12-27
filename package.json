@@ -7,6 +7,7 @@
   },
   "scripts": {
     "test": "node tools/test.cjs",
+    "agent": "node tiaxmz-tgdwjp/scripts/agent.cjs",
     "assets:restore": "node tools/io-assets.cjs restore",
     "assets:verify": "node tools/io-assets.cjs verify"
   },
