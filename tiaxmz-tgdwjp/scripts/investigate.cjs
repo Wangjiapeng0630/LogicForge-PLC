@@ -1,4 +1,5 @@
 "use strict";
+const proof = require("./read-evidence.cjs");
 const path = require("node:path");
 const { source, references } = require("./fault-map.cjs");
 const { json } = require("./repair-core.cjs");
@@ -81,7 +82,19 @@ function stations(dir, station, prepared) {
         }
       }
     }
-    return { plc: p.plc, refs, blocks, writers, calls, nets, transfers };
+    return {
+      plc: p.plc,
+      device: p.device,
+      tags: p.tags,
+      connections: d.connections?.items || [],
+      crossRefs: p.crossRefs,
+      refs,
+      blocks,
+      writers,
+      calls,
+      nets,
+      transfers,
+    };
   });
 }
 function routes(s, block, trail = [], budget = { left: 60 }) {
@@ -187,6 +200,21 @@ function laterWriter(s, current, writer) {
   );
 }
 function findRoots(s, q, automatic) {
+  if (!automatic && s.crossRefs) {
+    const rank = (r) =>
+      s.blocks.find((b) => b.id === r.id)?.route === "unconfirmed" ? 1 : 0;
+    const exact = s.refs.filter(
+      (r) => norm(r.symbol) === norm(q) || norm(r.address) === norm(q),
+    );
+    if (
+      exact.length ||
+      s.tags.some(
+        (t) => norm(t.address) === norm(q) || norm(t.name) === norm(q),
+      ) ||
+      /^%?[IQM](?:[WBD]\d+|\d+\.\d+)$/i.test(q)
+    )
+      return exact.sort((a, b) => rank(a) - rank(b));
+  }
   if (!automatic)
     return s.refs.filter(
       (r) =>
@@ -218,9 +246,10 @@ function analyze(dir, query, station = "", automatic = false, indexed) {
   )
     throw Error("请输入变量名、地址或程序块号。");
   const q = query.trim(),
-    all = indexed
-      ? indexed.filter((s) => !station || norm(s.plc) === norm(station))
-      : stations(dir, station);
+    universe = indexed || stations(dir, ""),
+    all = universe.filter((s) => !station || norm(s.plc) === norm(station));
+  const origins = [],
+    nativeRows = [];
   if (!all.length || (station && all.length !== 1))
     throw Error("未唯一定位站点，请核对 PLC 名称。");
   const items = [],
@@ -260,9 +289,12 @@ function analyze(dir, query, station = "", automatic = false, indexed) {
     });
   }
   for (const s of all) {
+    if (!automatic && s.crossRefs && !s.connections.length)
+      notes.push("通信伙伴无可用记录，不能排除跨站写入");
     if (!automatic && /^(站间通信|通信|GET|PUT|GET\/PUT)$/i.test(q)) {
       for (const tr of s.transfers) {
         if (/^(GET|PUT)$/i.test(q) && q.toUpperCase() !== tr.op) continue;
+        const peer = proof.endpoint(s, tr);
         const a = "本地 " + (tr.local || "?"),
           b = "远端 " + (tr.remote || "?");
         rows.push(
@@ -272,7 +304,12 @@ function analyze(dir, query, station = "", automatic = false, indexed) {
             "  " +
             tr.connection +
             "  ·  " +
-            (tr.op === "GET" ? b + " → " + a : a + " → " + b),
+            (tr.op === "GET" ? b + " → " + a : a + " → " + b) +
+            (s.crossRefs
+              ? peer
+                ? " · " + peer.name + " → 伙伴 " + peer.partner
+                : " · 伙伴未核验"
+              : ""),
         );
         items.push({ plc: s.plc, query: tr.id + " N" + tr.n });
       }
@@ -290,11 +327,21 @@ function analyze(dir, query, station = "", automatic = false, indexed) {
             b.language +
             "    " +
             b.count +
-            " 个网络",
+            " 个网络" +
+            " · " +
+            proof.route(b),
         );
         items.push({ plc: s.plc, query: b.id });
       }
       continue;
+    }
+    if (!automatic && s.crossRefs) {
+      const x = proof.lookup(s, universe, q);
+      origins.push(...x.lines);
+      nativeRows.push(...x.nativeRows);
+      for (const [plc, term] of x.actions) action(plc, term);
+      if (!s.crossRefs.complete)
+        notes.push(s.plc + " 交叉引用不完整，不能排除其他来源");
     }
     const spec =
       !automatic &&
@@ -365,7 +412,7 @@ function analyze(dir, query, station = "", automatic = false, indexed) {
         loc(x) +
         "   " +
         (op?.summary || x.symbol + " ← " + x.op + (x.pin ? "." + x.pin : ""));
-      edges.push({ depth, line, route: pathText });
+      edges.push({ depth, line, route: pathText || "未确认 OB 调用路径" });
       if (op) {
         for (const n of op.notes) notes.push(loc(x) + "   " + n);
         for (const input of op.inputs) {
@@ -385,12 +432,29 @@ function analyze(dir, query, station = "", automatic = false, indexed) {
         action(s.plc, x.id + " N" + x.n);
       }
   }
+  if (nativeRows.length > 24 || origins.length > 12 || rows.length > 240)
+    omitted = true;
   const limits =
-    "仅离线直接引用。未确认外部写入、地址别名、实际执行条件或通信对端。" +
+    (all.some((s) => s.crossRefs)
+      ? "离线静态证据。通信候选只匹配单元素直接地址，未验证触发条件、传输结果、别名或现场状态。"
+      : "仅离线直接引用。未确认外部写入、地址别名、实际执行条件或通信对端。") +
     (omitted || rows.length > 240 ? " 部分结果已截断，请指定站点或网络。" : "");
   const pages = cards.map((c) => c.where + "  ·  " + c.title + "\n" + c.source);
   return {
-    text: rows.length ? "找到 " + rows.length + " 条记录" : "未找到匹配项",
+    text:
+      origins.length || nativeRows.length
+        ? "本机 " +
+          rows.length +
+          " 条 · 交叉引用 " +
+          nativeRows.length +
+          " 组 · 跨站候选 " +
+          origins.length +
+          " 条"
+        : rows.length
+          ? "找到 " + rows.length + " 条记录"
+          : "未找到匹配项",
+    origins: origins.slice(0, 12),
+    nativeRows: nativeRows.slice(0, 24),
     omitted,
     items: items.slice(0, 240),
     rows: rows.slice(0, 240),

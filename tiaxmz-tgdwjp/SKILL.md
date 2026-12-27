@@ -5,6 +5,8 @@ description: 西门子 S7 与 TIA Portal（博图）项目开发。识别图片�
 
 # LogicForge·序匠 | TIA PLC 项目开发
 
+**v2.2 只读采集**。需要离线查交叉引用、通信伙伴或明确禁止编译时，用 `node scripts/tia-review.cjs capture-readonly <已关闭工程.ap21> <新目录>`，再运行 `node scripts/tia-review.cjs lookup <目录> <地址、变量或块号> [PLC]`。主服务用 LOGICFORGE_READ_MCP 和 LOGICFORGE_TIA_V21 指定，通信服务 LOGICFORGE_NETWORK_MCP 可选。先报告覆盖缺口。不要把静态 OB 路径或跨站候选说成实际执行结果。禁止编译时，失败不得切回常规 capture。
+
 **v1.6 按故障现象接手**。提供 tiafault 工具时优先按 [故障排查与跨块修复](references/fault.md) 执行。先查跨块读写和实际网络，独立定位，确认范围后将同一 PLC 的相关统计修改合成一组，统一编译与回读。证据不足时停止修改并提问。
 
 **v1.4 离线修复会话**。检测到 tiarepair 工具时优先按 [统计网络修复](references/repair.md) 工作。先 diagnose，查证后用 submit 交付单网络改动，循环 status 等到保存重开核验或根据诊断修复。普通审读会话保持只读。

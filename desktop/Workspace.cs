@@ -44,7 +44,7 @@ public partial class MainWindow
         Thread.Visibility = conversation ? Visibility.Visible : Visibility.Collapsed;
         Welcome.Visibility = conversation ? Visibility.Collapsed : Visibility.Visible;
         BlankChat.Visibility = Feed.Children.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        Presets.Visibility = conversation && Feed.Children.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
+        Presets.Visibility = offlineRead || conversation && Feed.Children.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
         foreach (var tab in new[] { OverviewTab, ChatTab })
         {
             bool active = (tab == ChatTab) == conversation;
@@ -144,7 +144,7 @@ public partial class MainWindow
         }
         SetStation(focusStation); SizeStations();
     }
-    static string CompileText(Station s) => s.Errors == null || s.Warnings == null ? "编译结果未知" : $"离线编译   {s.Errors} 错误   {s.Warnings} 警告";
+    string CompileText(Station s) => offlineRead ? "只读采集 · 未编译" : s.Errors == null || s.Warnings == null ? "编译结果未知" : $"离线编译   {s.Errors} 错误   {s.Warnings} 警告";
     void Inspect(object sender, RoutedEventArgs e)
     {
         if (sender is Button button && button.Tag is string query) InspectLocal(focusStation, query);
@@ -207,11 +207,13 @@ public partial class MainWindow
         answer.Visibility = Visibility.Collapsed;
         var notes = e.GetProperty("notes").EnumerateArray().Select(n => n.ToString()).ToArray();
         if (notes.Length > 0) panel.Children.Add(Section("待核对 · 静态线索", string.Join("\n", notes), "#FFF6E3"));
+        if (e.TryGetProperty("origins", out var origins) && origins.GetArrayLength() > 0)
+            panel.Children.Add(Section("跨站写入候选  /  需核对触发条件与传输结果", string.Join("\n\n", origins.EnumerateArray().Select(x => x.ToString())), "#E7F5EF"));
         var edges = e.GetProperty("edges").EnumerateArray().Select(x =>
             (S(x, "depth") == "0" ? "直接写入" : "上游 " + S(x, "depth")) + "    " + S(x, "line") + (S(x, "route").Length == 0 ? "" : "    ·    " + S(x, "route"))).ToArray();
         if (edges.Length > 0) panel.Children.Add(Section("运算与调用路径", string.Join("\n", edges), "#EDF5FF"));
         var links = new WrapPanel { Margin = new Thickness(0, 7, 0, 0) };
-        links.Children.Add(LinkButton("带入 AI 诊断 ↗", () => FillQuestion(originalStation, originalQuery)));
+        if (!offlineRead) links.Children.Add(LinkButton("带入 AI 诊断 ↗", () => FillQuestion(originalStation, originalQuery)));
         foreach (var a in e.GetProperty("actions").EnumerateArray())
         {
             string plc = S(a, "plc"), q = S(a, "text");
@@ -220,6 +222,11 @@ public partial class MainWindow
             links.Children.Add(go);
         }
         panel.Children.Add(links);
+        if (e.TryGetProperty("nativeRows", out var native) && native.GetArrayLength() > 0)
+        {
+            var detailRows = Section("", string.Join("\n\n", native.EnumerateArray().Select(x => x.ToString())), "#F1F6FB");
+            panel.Children.Add(new Expander { Header = "博图交叉引用  /  相同位置合并显示", IsExpanded = native.GetArrayLength() <= 5, Content = detailRows, Margin = new Thickness(0, 8, 0, 0) });
+        }
         var records = e.GetProperty("rows").EnumerateArray().Select(x => x.ToString()).ToArray();
         var items = e.GetProperty("items").EnumerateArray().ToArray();
         if (items.Length > 0 && items.Length == records.Length)
@@ -268,12 +275,19 @@ public partial class MainWindow
         StateDot.Fill = Build.Foreground = ColorOf(good ? "#087855" : "#996318");
         Build.Text = errors > 0 ? "离线编译有错误" : unknown ? "编译结果不完整" : "离线编译通过";
         BuildDetail.Text = unknown ? "部分站点未核验" : $"{errors} 个错误     {warnings} 个警告";
+        if (offlineRead && e.TryGetProperty("evidence", out var ev))
+        {
+            Build.Text = "只读采集 · 未编译";
+            string links = S(ev, "links");
+            BuildDetail.Text = $"引用 {S(ev,"refs")} 条  ·  " + (links.Length > 0 ? $"连接 {links} 条" : "连接未核验");
+            Presets.Visibility = Visibility.Collapsed;
+        }
         StationTitle.Text = "PLC 站点";
         Intro.Text = $"共 {devices.Length} 台";
         Totals.Text = $"TIA Portal V21     /     {devices.Length} 台 PLC     /     {devices.Sum(s => s.Blocks)} 个程序块     /     {devices.Sum(s => s.Tags)} 个变量";
         Heading.Text = "没有可用的 PLC 站点";
         var gaps = e.GetProperty("gaps").EnumerateArray().Select(g => g.ToString()).ToArray();
-        Build.ToolTip = string.Join("\n", gaps);
+        Build.ToolTip = (offlineRead && e.TryGetProperty("evidence", out var counts) ? $"完整交叉引用 {S(counts,"read")}/{S(counts,"total")} 个块\n" : "") + string.Join("\n", gaps);
         Status.Text = gaps.Length == 0 ? "已加载离线快照" : "已加载离线快照  ·  " + gaps.Length + " 项覆盖提示，悬停查看";
         Status.ToolTip = Build.ToolTip;
         DrawStations();

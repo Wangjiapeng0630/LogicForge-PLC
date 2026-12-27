@@ -5,7 +5,12 @@ const fs = require("node:fs"),
   path = require("node:path"),
   os = require("node:os");
 const { createHash } = require("node:crypto");
-const { withEngine } = require("./review-engine.cjs");
+const { withEngine, withReader } = require("./review-engine.cjs");
+const {
+  collectCrossRefs,
+  collectConnections,
+  summary,
+} = require("./read-capture.cjs");
 const hash = (x) => createHash("sha256").update(x).digest("hex");
 const read = (f) => fs.readFileSync(f, "utf8").replace(/^\uFEFF/, "");
 const write = (f, d) => fs.writeFileSync(f, JSON.stringify(d, null, 2));
@@ -234,12 +239,14 @@ function report(data, out) {
         n +
         "/" +
         p.blocks.length +
-        "，编译 " +
-        (p.compile?.state || "未完成") +
-        "，错误 " +
-        (p.compile?.errorCount ?? "?") +
-        "，警告 " +
-        (p.compile?.warningCount ?? "?"),
+        (data.mode === "offline-read"
+          ? "，只读未编译"
+          : "，编译 " +
+            (p.compile?.state || "未完成") +
+            "，错误 " +
+            (p.compile?.errorCount ?? "?") +
+            "，警告 " +
+            (p.compile?.warningCount ?? "?")),
       "",
     );
     for (const b of p.blocks) {
@@ -295,10 +302,24 @@ function report(data, out) {
       ? data.gaps.map((s) => "- " + s)
       : ["未记录接口失败。仍需检查动态调用、通信实际伙伴和 HMI。"]),
   );
+  if (data.evidence)
+    rows.push(
+      "## 深度只读（未编译）",
+      "",
+      "交叉引用 " +
+        data.evidence.refs +
+        " 条，完整块 " +
+        data.evidence.read +
+        "/" +
+        data.evidence.total +
+        "，通信端点 " +
+        (data.evidence.links ?? "未核验"),
+    );
   fs.writeFileSync(path.join(out, "review.md"), rows.join("\n"));
   write(path.join(out, "index.json"), data);
 }
-async function capture(input, target, engine = withEngine) {
+async function capture(input, target, engine = withEngine, options = {}) {
+  const local = options.readOnly === true;
   const file = fs.realpathSync(input),
     parent = path.dirname(file),
     version = file.match(/\.ap(2[01])$/i)?.[1];
@@ -324,6 +345,7 @@ async function capture(input, target, engine = withEngine) {
     copy = path.join(sandbox, "project");
   const data = {
     schema: 1,
+    ...(local ? { mode: "offline-read" } : {}),
     project,
     version,
     created: new Date().toISOString(),
@@ -391,16 +413,20 @@ async function capture(input, target, engine = withEngine) {
             Object.assign(p, await readTags(call, params));
             if (p.partial)
               data.gaps.push(plc + " · 标签分段读取，仅有部分地址可检索");
-            try {
-              p.compile = await call("CompileAndDiagnosePlc", params);
-              if (
-                p.compile.errorCount !== 0 ||
-                (p.compile.state && p.compile.state !== "Success")
-              )
-                data.gaps.push(plc + " · 编译有误或结果未知");
-            } catch (e) {
-              data.gaps.push(plc + " · 编译失败 " + e.message);
-            }
+            if (local) {
+              console.log(plc, "正在查交叉引用…");
+              await collectCrossRefs(call, p, data);
+            } else
+              try {
+                p.compile = await call("CompileAndDiagnosePlc", params);
+                if (
+                  p.compile.errorCount !== 0 ||
+                  (p.compile.state && p.compile.state !== "Success")
+                )
+                  data.gaps.push(plc + " · 编译有误或结果未知");
+              } catch (e) {
+                data.gaps.push(plc + " · 编译失败 " + e.message);
+              }
             for (const [idx, b] of blocks.entries()) {
               const exportPath = path.join(dir, "block-" + (idx + 1));
               fs.mkdirSync(exportPath);
@@ -433,6 +459,23 @@ async function capture(input, target, engine = withEngine) {
           }
         }
         if (!data.plcs.length) throw Error("没有可索引的 PLC");
+        if (local) {
+          if (options.network || process.env.LOGICFORGE_NETWORK_MCP) {
+            try {
+              console.log("正在核对通信连接，请在博图中仅允许本次副本访问…");
+              data.connections = await collectConnections(
+                source,
+                options.network,
+              );
+            } catch (e) {
+              data.gaps.push(
+                "未核验通信伙伴 · " + String(e.message).slice(0, 200),
+              );
+            }
+          } else
+            data.gaps.push("未配置可选通信服务，无法核对 GET / PUT 伙伴。");
+          data.evidence = summary(data);
+        }
         data.complete = true; // Enumeration finished. Coverage issues remain in gaps.
       } finally {
         if (opened)
@@ -465,6 +508,9 @@ async function capture(input, target, engine = withEngine) {
   }
   return data;
 }
+async function captureReadOnly(input, target, engine = withReader, network) {
+  return capture(input, target, engine, { readOnly: true, network });
+}
 function sourceText(dir, b) {
   const file = fs.realpathSync(path.resolve(dir, b.source));
   if (!inside(fs.realpathSync(dir), file) || !/\.s7dcl$/i.test(file))
@@ -486,6 +532,8 @@ function overview(dir, plc) {
   return {
     project: d.project,
     created: d.created,
+    mode: d.mode,
+    evidence: d.evidence,
     complete: !!d.complete,
     gaps: d.gaps,
     stations: stations.map((p) => ({
@@ -600,15 +648,24 @@ function query(dir, term, plc = "", offset = 0) {
 if (require.main === module)
   (async () => {
     const [action, dir, arg, plc, offset] = process.argv.slice(2);
-    if (action === "capture" && dir && arg) {
-      const d = await capture(dir, arg);
+    if (["capture", "capture-readonly"].includes(action) && dir && arg) {
+      const d = await (action === "capture" ? capture : captureReadOnly)(
+        dir,
+        arg,
+      );
       console.log(
         "索引",
         path.resolve(arg, "review.md"),
         "覆盖提示",
         d.gaps.length,
       );
-    } else if (action === "overview" && dir)
+    } else if (action === "lookup" && dir && arg)
+      console.log(
+        JSON.stringify(
+          require("./investigate.cjs").analyze(dir, arg, plc || ""),
+        ),
+      );
+    else if (action === "overview" && dir)
       console.log(JSON.stringify(overview(dir, arg)));
     else if (action === "network" && dir)
       console.log(
@@ -622,7 +679,7 @@ if (require.main === module)
       );
     else
       throw Error(
-        "capture <工程.ap21> <新目录> | overview <目录> [PLC] | network <目录> <PLC> <块号> <网络号> [偏移] | query <目录> <关键词> [PLC名称或*] [偏移]",
+        "capture-readonly <工程.ap21> <新目录> | lookup <目录> <变量或块> [PLC] | capture <工程.ap21> <新目录> | overview <目录> [PLC] | network <目录> <PLC> <块号> <网络号> [偏移] | query <目录> <关键词> [PLC名称或*] [偏移]",
       );
   })().catch((e) => {
     console.error(e.message);
@@ -633,6 +690,7 @@ module.exports = {
   scan,
   reach,
   capture,
+  captureReadOnly,
   query,
   network,
   overview,

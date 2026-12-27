@@ -42,7 +42,8 @@ function resolveRecent(root, id) {
 function historyList(root, exclude) {
   return recent(root, exclude)
     .slice(0, 20)
-    .map(({ id, input, version, at, created }) => ({
+    .map(({ id, input, version, at, created, mode }) => ({
+      mode,
       id,
       input,
       version,
@@ -90,6 +91,7 @@ function prepareIndex(root, project, data, verified) {
     input: project.input,
     snapshot: project.snapshot,
     digest,
+    mode: data.mode,
     created: data.created,
     version: data.sourceHash.slice(0, 10),
     at: new Date().toISOString(),
@@ -103,6 +105,7 @@ function prepareIndex(root, project, data, verified) {
     const diff = changes(other, data, old, verified, station);
     return {
       ...diff,
+      localOnly: other.mode === "offline-read" || data.mode === "offline-read",
       before: prev.version,
       after: manifest.version,
       baseline: prev.id,
@@ -288,6 +291,7 @@ function changes(before, after, old, current, station) {
 }
 
 function reviewData(diff) {
+  if (diff.localOnly) throw Error("包含只读采集快照，差异仅供本机核对。");
   if (!diff.count) throw Error("没有可供复核的变更。");
   if (diff.count > 12 || diff.missing)
     throw Error("变更超过 12 处或缺少源码，请缩小范围或手动核对。");

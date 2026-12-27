@@ -121,7 +121,10 @@ function serve(dir, extra = null) {
 }
 function prepare(dir) {
   const root = fs.realpathSync(dir);
-  if (!overview(root).complete) throw Error("快照未完成，不能建立会话");
+  const current = overview(root);
+  if (current.mode === "offline-read")
+    throw Error("只读采集仅供本机查询，请使用 lookup。");
+  if (!current.complete) throw Error("快照未完成，不能建立会话");
   const folder = path.join(root, "assistant");
   fs.mkdirSync(folder);
   const config = {

@@ -434,6 +434,41 @@ test("桌面进程按 idle 串行载入、查询、追问、重置，均不依�
     { type: "ask", text: "统计不对，请修改", repair: true },
     { type: "new" },
   ];
+  const replies = await desktopMessages(config, events);
+  assert.equal(replies.filter((e) => e.type === "idle").length, 4);
+  assert(
+    !replies.some((e) => e.type === "session" || e.type === "error"),
+    JSON.stringify(replies),
+  );
+  assert.equal(replies.find((e) => e.type === "project").plcs.length, 1);
+  assert.match(replies.find((e) => e.type === "answer").rows.join(" "), /FC3/);
+  assert.match(replies.find((e) => e.type === "clarify").text, /实际/);
+});
+test("只读快照重新打开后后台拒绝 AI 和开发，仍可本机查询", async (t) => {
+  const { config } = fixture(t);
+  const file = path.join(config.snapshot, "index.json");
+  const data = JSON.parse(fs.readFileSync(file, "utf8"));
+  data.mode = "offline-read";
+  fs.writeFileSync(file, JSON.stringify(data));
+  const replies = await desktopMessages(config, [
+    { type: "open", ...config },
+    { type: "ask", text: "诊断" },
+    { type: "develop", station: "Line", text: "计算" },
+    { type: "lookup", text: "Count" },
+  ]);
+  assert.equal(replies.find((e) => e.type === "project").readOnly, true);
+  assert.equal(
+    replies.filter((e) => e.type === "error" && e.text.includes("只读采集"))
+      .length,
+    2,
+  );
+  assert.equal(
+    replies.some((e) => e.type === "session" || e.type === "approval"),
+    false,
+  );
+  assert.match(replies.find((e) => e.type === "answer").rows.join(" "), /FC3/);
+});
+async function desktopMessages(config, events) {
   const proc = require("node:child_process").spawn(
     process.execPath,
     [require.resolve("../tiaxmz-tgdwjp/scripts/desktop.cjs")],
@@ -463,15 +498,8 @@ test("桌面进程按 idle 串行载入、查询、追问、重置，均不依�
     if (event.type === "idle") send();
   }
   assert.equal((await exit)[0], 0);
-  assert.equal(replies.filter((e) => e.type === "idle").length, 4);
-  assert(
-    !replies.some((e) => e.type === "session" || e.type === "error"),
-    JSON.stringify(replies),
-  );
-  assert.equal(replies.find((e) => e.type === "project").plcs.length, 1);
-  assert.match(replies.find((e) => e.type === "answer").rows.join(" "), /FC3/);
-  assert.match(replies.find((e) => e.type === "clarify").text, /实际/);
-});
+  return replies;
+}
 
 const { analyze, lead } = require("../tiaxmz-tgdwjp/scripts/investigate.cjs");
 test("按变量和地址追两层上游，重复相加提示不等同故障", (t) => {

@@ -51,7 +51,7 @@ public partial class MainWindow
         {
             var date = DateTimeOffset.TryParse(S(item, "created"), out var stamp) ? "采集 " + stamp.ToLocalTime().ToString("yyyy-MM-dd HH:mm") : "采集时间未知";
             var row = new StackPanel { Margin = new Thickness(8) };
-            row.Children.Add(new TextBlock { Text = date + "     ·     " + S(item, "version"), FontWeight = FontWeights.SemiBold, Foreground = ColorOf("#1958BA") });
+            row.Children.Add(new TextBlock { Text = date + "     ·     " + S(item, "version") + (S(item, "mode") == "offline-read" ? "     ·     只读采集" : ""), FontWeight = FontWeights.SemiBold, Foreground = ColorOf("#1958BA") });
             row.Children.Add(new TextBlock { Text = S(item, "input"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 5, 0, 0) });
             list.Items.Add(row);
         }
@@ -94,8 +94,8 @@ public partial class MainWindow
         var panel = (StackPanel)title.Parent;
         var rows = e.GetProperty("rows").EnumerateArray().ToArray();
         var issue = S(e, "issue");
-        if (issue.Length == 0) panel.Children.Add(LinkButton("预览并交给 AI 复核  ↗", () => ReviewChanges(e, summary)));
-        else panel.Children.Add(Section("", issue, "#FFF5E3"));
+        if (issue.Length == 0 && !offlineRead) panel.Children.Add(LinkButton("预览并交给 AI 复核  ↗", () => ReviewChanges(e, summary)));
+        else if (issue.Length > 0) panel.Children.Add(Section("", issue, "#FFF5E3"));
         foreach (var r in rows)
         {
             var q = S(r, "query");

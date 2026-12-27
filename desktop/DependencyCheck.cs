@@ -36,7 +36,7 @@ public partial class MainWindow
         rows.Add(new("全局 Skill", skill, skill ? "已找到 SKILL.md" : "请按手册安装完整的 tiaxmz-tgdwjp 文件夹。"));
 
         // Check configuration only. Starting the configured executable is a separate user action.
-        string? location = null;
+        string? location = null, standard = null;
         bool server = false;
         try
         {
@@ -51,10 +51,39 @@ public partial class MainWindow
             }
             server = command.Length > 0 && Path.IsPathFullyQualified(command[0]) &&
                 string.Equals(Path.GetFileName(command[0]), "TiaMcpServer.exe", StringComparison.OrdinalIgnoreCase) && File.Exists(command[0]);
+            if (server) standard = command[0];
             if (Arg("--tia-major-version") is null or "21") location = Arg("--tia-portal-location");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException) { }
         rows.Add(new("博图 MCP 配置", server, server ? "已找到 TiaMcpServer.exe，连接需单独测试。" : "请检查 mimocode.jsonc 的 mcp.tia-portal.command 和可执行文件路径。"));
+        string? localPath = Environment.GetEnvironmentVariable("LOGICFORGE_TIA_V21");
+        string? readPath = Environment.GetEnvironmentVariable("LOGICFORGE_READ_MCP");
+        string? networkPath = Environment.GetEnvironmentVariable("LOGICFORGE_NETWORK_MCP");
+        if (string.IsNullOrEmpty(localPath)) readPath = string.IsNullOrEmpty(readPath) ? standard : readPath;
+        else location = localPath;
+        void CheckReader(string label, string? file, bool network)
+        {
+            if (string.IsNullOrEmpty(file) && network) {
+                rows.Add(new(label, null, "未配置 LOGICFORGE_NETWORK_MCP，GET/PUT 伙伴将标为未核验。"));
+                return;
+            }
+            try {
+                if (!string.IsNullOrEmpty(file) && Path.IsPathFullyQualified(file) &&
+                    string.Equals(Path.GetFileName(file), "TiaMcpServer.exe", StringComparison.OrdinalIgnoreCase) && File.Exists(file))
+                {
+                    var version = FileVersionInfo.GetVersionInfo(file);
+                    bool ok = network ? version.FileMajorPart == 4 && version.FileMinorPart == 8 :
+                        version.FileMajorPart == 2 && version.FileMinorPart == 7 && version.FileBuildPart >= 11;
+                    rows.Add(new(label, ok, $"文件版本 {version.FileVersion} · " + (ok ? "采集时再核对服务版本。" :
+                        network ? "请核对 4.8.x 的通信服务。" : "请为 LOGICFORGE_READ_MCP 指定 2.7.13 的 V21 程序。")));
+                    return;
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { }
+            rows.Add(new(label, false, "请检查 " + (network ? "LOGICFORGE_NETWORK_MCP" : "LOGICFORGE_READ_MCP") + " 的绝对路径。"));
+        }
+        CheckReader("只读采集服务", readPath, false);
+        CheckReader("通信服务（可选）", networkPath, true);
         bool installed = location != null && Path.IsPathFullyQualified(location) &&
             File.Exists(Path.Combine(location, "Bin", "Siemens.Automation.Portal.exe")) &&
             File.Exists(Path.Combine(location, "PublicAPI", "V21", "net48", "Siemens.Engineering.Base.dll"));
@@ -92,9 +121,9 @@ public partial class MainWindow
         };
         var panel = new DockPanel { Margin = new Thickness(20) };
         var footer = new StackPanel();
-        var result = Body("本机检测不消耗模型额度。仅在信任本机配置时测试 MCP，测试会启动所配置的程序，不打开工程。");
+        var result = Body("只读采集服务仅检查本地文件。下方按钮会启动常规 MCP，不打开工程、不调用模型。");
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
-        var probe = new Button { Content = "测试 MCP 连接", Margin = new Thickness(0, 8, 10, 0) };
+        var probe = new Button { Content = "测试常规 MCP 连接", Margin = new Thickness(0, 8, 10, 0) };
         var again = new Button { Content = "重新检测", Margin = new Thickness(0, 8, 10, 0) };
         var done = new Button { Content = "关闭", IsCancel = true, Margin = new Thickness(0, 8, 0, 0) };
         foreach (var button in new[] { probe, again, done })

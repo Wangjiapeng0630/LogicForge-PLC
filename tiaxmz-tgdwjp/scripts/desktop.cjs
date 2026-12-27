@@ -6,7 +6,7 @@ const fs = require("node:fs"),
   { spawn } = require("node:child_process"),
   { randomUUID } = require("node:crypto");
 const { prepare } = require("./tia-fault.cjs"),
-  { capture } = require("./tia-review.cjs"),
+  { capture, captureReadOnly } = require("./tia-review.cjs"),
   { json, within } = require("./repair-core.cjs");
 const { publish, read, limit } = require("./desk-policy.cjs");
 const {
@@ -170,7 +170,7 @@ async function session() {
       })
     ).id;
 }
-async function open(input, snapshot, cachedId) {
+async function open(input, snapshot, cachedId, readOnly) {
   shut();
   pendingText = "";
   project = null;
@@ -193,15 +193,24 @@ async function open(input, snapshot, cachedId) {
   const home = fs.mkdtempSync(path.join(root, "case-"));
   emit("stage", { text: "核对工程，准备离线分析…", home });
   if (!snapshot) {
-    emit("stage", { text: "在隔离副本编译并提取各站程序，可能需要几分钟…" });
+    emit("stage", {
+      text: readOnly
+        ? "仅在副本提取交叉引用，不编译。若出现 Openness 提示，请核对服务身份，仅允许本次访问。"
+        : "在隔离副本编译并提取各站程序，可能需要几分钟…",
+    });
     snapshot = path.join(home, "snapshot");
-    await capture(input, snapshot);
+    await (readOnly ? captureReadOnly : capture)(input, snapshot);
   }
   snapshot = fs.realpathSync(snapshot);
   const d = json(path.join(snapshot, "index.json"));
   if (cached && JSON.stringify(cached.data) !== JSON.stringify(d))
     throw Error("快照已变化，请重新提取。");
-  const selected = { input, home, snapshot };
+  const selected = {
+    input,
+    home,
+    snapshot,
+    readOnly: d.mode === "offline-read",
+  };
   const verified = checkSource(selected, d);
   const audit = require("./desk-audit.cjs").auditCopy(root, input, d, verified);
   if (audit)
@@ -214,6 +223,8 @@ async function open(input, snapshot, cachedId) {
   book = notebook(root, selected, d);
   project = selected;
   emit("project", {
+    readOnly: selected.readOnly,
+    evidence: d.evidence,
     input,
     home,
     gaps: d.gaps,
@@ -263,7 +274,9 @@ async function stop() {
   const old = base;
   end();
   base = null;
-  emit("stage", { text: "正在停止。已开始的修复会完成核验，新建程序会在保存前检查停止请求。" });
+  emit("stage", {
+    text: "正在停止。已开始的修复会完成核验，新建程序会在保存前检查停止请求。",
+  });
   if (old) await api(old + "/abort", {}).catch(() => {});
 }
 const {
@@ -736,7 +749,12 @@ async function handle(m) {
   working = true;
   cancelled = false;
   try {
-    if (m.type === "open") await open(m.input, m.snapshot, m.cachedId);
+    if (project?.readOnly && ["ask", "develop"].includes(m.type))
+      return emit("error", {
+        text: "只读采集仅支持本机追踪。需要 AI 或开发时，请使用切换工程重新提取。",
+      });
+    if (m.type === "open")
+      await open(m.input, m.snapshot, m.cachedId, m.readOnly === true);
     else if (m.type === "recent")
       emit("recent", { history: historyList(root) });
     else if (m.type === "memory") {

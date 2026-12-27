@@ -11,7 +11,7 @@ using System.Diagnostics;
 
 [assembly: AssemblyTitle("LogicForge·序匠 安装程序")]
 [assembly: AssemblyProduct("LogicForge·序匠")]
-[assembly: AssemblyVersion("2.1.0.0")]
+[assembly: AssemblyVersion("2.2.0.0")]
 
 internal sealed class Setup
 {
@@ -102,7 +102,7 @@ internal sealed class Setup
         try
         {
             Extract(appTemp, false);
-            File.WriteAllText(Path.Combine(appTemp, ".logicforge-install"), "LogicForge v2.1");
+            File.WriteAllText(Path.Combine(appTemp, ".logicforge-install"), "LogicForge v2.2");
             if (withSkill)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(Skill));
@@ -176,7 +176,7 @@ internal sealed class Setup
 
     void Show()
     {
-        var form = new Form { Text="LogicForge·序匠  /  v2.1", Font=new Font("Microsoft YaHei UI",10),
+        var form = new Form { Text="LogicForge·序匠  /  v2.2", Font=new Font("Microsoft YaHei UI",10),
             BackColor=Color.White, ForeColor=Color.FromArgb(26,49,78), FormBorderStyle=FormBorderStyle.FixedDialog,
             StartPosition=FormStartPosition.CenterScreen, MaximizeBox=false, MinimizeBox=false, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink };
         form.Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);

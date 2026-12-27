@@ -8,6 +8,7 @@ const {
   reach,
   treeBlocks,
   capture,
+  captureReadOnly,
   network,
   query,
   overview,
@@ -105,6 +106,20 @@ function fixture(t) {
             return { tree };
           case "GetPlcTags":
             return { data: { tags: [{ name: "信号", address: "%M0.0" }] } };
+          case "GetCrossReferences":
+            if (opts.incomplete && p.objectPath.endsWith("订单"))
+              throw Error("未能读取");
+            return {
+              complete: true,
+              items: [
+                {
+                  sourceName: "主程序",
+                  referenceName: "信号",
+                  access: "Read",
+                  referenceType: "Uses",
+                },
+              ],
+            };
           case "CompileAndDiagnosePlc":
             return { errorCount: opts.errorCount || 0 };
           case "ExportAsDocuments":
@@ -127,6 +142,46 @@ function fixture(t) {
       }, "test");
   return { root, input, out, engine, calls };
 }
+test("只读采集不编译，交叉引用与通信失败显式留缺口", async (t) => {
+  const { input, out, engine, calls } = fixture(t);
+  const d = await captureReadOnly(
+    input,
+    out,
+    engine({ incomplete: true }),
+    async () => {
+      throw Error("绑定失败");
+    },
+  );
+  assert.equal(calls.includes("CompileAndDiagnosePlc"), false);
+  assert.equal(d.evidence.read, 1);
+  assert.equal(d.evidence.total, 2);
+  assert.equal(d.evidence.links, null);
+  assert.equal(d.plcs[0].crossRefs.complete, false);
+  assert.deepEqual(d.plcs[0].crossRefs.unread, ["FC8"]);
+  assert.match(d.gaps.join(" "), /绑定失败/);
+  assert.match(
+    fs.readFileSync(path.join(out, "review.md"), "utf8"),
+    /完整块 1\/2/,
+  );
+  assert.equal(d.mode, "offline-read");
+  assert.throws(() => prepare(out), /仅供本机/);
+  assert.throws(
+    () =>
+      require("../tiaxmz-tgdwjp/scripts/tia-fault.cjs").prepare(
+        input,
+        out,
+        "session",
+      ),
+    /仅供本机/,
+  );
+  assert.throws(
+    () =>
+      require("../tiaxmz-tgdwjp/scripts/desk-index.cjs").reviewData({
+        localOnly: true,
+      }),
+    /仅供本机/,
+  );
+});
 test("副本采集、按站网络定位、工具范围、源码变化检测", async (t) => {
   const { input, out, engine, calls } = fixture(t);
   const d = await capture(input, out, engine());

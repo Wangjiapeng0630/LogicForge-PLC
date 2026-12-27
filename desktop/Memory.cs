@@ -100,7 +100,7 @@ public partial class MainWindow
             Post(new { type = "memory", station, action, revision = S(r, "revision"), note = note.Text });
             Status.Text = ScopeName(station) + "  ·  " + (action == "save" ? "保存工程备注" : action == "clear" ? "清除本机记忆" : "已选择续接范围，发送后调用模型");
         }
-        actions.Children.Add(LinkButton("续接此范围", () => Apply("resume")));
+        if (!offlineRead) actions.Children.Add(LinkButton("续接此范围", () => Apply("resume")));
         actions.Children.Add(LinkButton("保存备注", () => Apply("save")));
         actions.Children.Add(LinkButton("清除此范围", () => Apply("clear")));
         actions.Children.Add(LinkButton("关闭", dialog.Close));
@@ -120,7 +120,7 @@ public partial class MainWindow
                 var localPages = item.TryGetProperty("local", out var pages) ? string.Join("  ·  ", pages.EnumerateArray().Select(n => n.ToString())) : "";
                 var sources = networks.Length > 0 ? "模型回读    " + networks : localPages.Length > 0 ? "本机取证    " + localPages : "本轮无网络回读";
                 history.Children.Add(Section(sources, S(item, "reply"), "#FFFFFF"));
-                history.Children.Add(LinkButton("带入原问题核对", () =>
+                if (!offlineRead) history.Children.Add(LinkButton("带入原问题核对", () =>
                 {
                     if (Prompt.Text.Length == 0 || MessageBox.Show(dialog, "替换当前输入框草稿？", "工程记忆", MessageBoxButton.YesNo) == MessageBoxResult.Yes) Apply("resume", question);
                 }));

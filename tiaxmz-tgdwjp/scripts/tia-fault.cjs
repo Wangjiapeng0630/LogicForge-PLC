@@ -283,6 +283,7 @@ function prepare(input, snapshot, target) {
     snapshot: fs.realpathSync(snapshot),
   };
   const d = json(path.join(snapshot, "index.json"));
+  check(d.mode !== "offline-read", "只读采集仅供本机查询，请使用 lookup。");
   const dir = path.join(
     fs.realpathSync(path.dirname(path.resolve(target))),
     path.basename(target),

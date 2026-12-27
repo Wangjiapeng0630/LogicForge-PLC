@@ -15,7 +15,7 @@ namespace LogicForge;
 public partial class MainWindow : Window
 {
     readonly Process engine = new();
-    bool busy, asking, loaded, locked, exiting;
+    bool offlineRead, busy, asking, loaded, locked, exiting;
     readonly System.Collections.Generic.HashSet<string> evidencePages = new();
     string lastQuery = "", directory = "", verified = "", lastState = "";
     TextBox? answer, trace;
@@ -65,7 +65,7 @@ public partial class MainWindow : Window
             ArgumentList = { script }
         };
         engine.EnableRaisingEvents = true;
-        engine.Exited += (_, _) => Dispatcher.BeginInvoke(() => { if (!exiting) { Ready(false); Send.IsEnabled = Select.IsEnabled = NewChat.IsEnabled = false; Notice("本地引擎已退出。请检查 Node.js 及软件目录，重新启动应用。", true); } });
+        engine.Exited += (_, _) => Dispatcher.BeginInvoke(() => { if (!exiting) { Ready(false); Send.IsEnabled = DeepRead.IsEnabled = Select.IsEnabled = NewChat.IsEnabled = false; Notice("本地引擎已退出。请检查 Node.js 及软件目录，重新启动应用。", true); } });
         engine.OutputDataReceived += (_, args) =>
         {
             if (args.Data is not string line || exiting) return;
@@ -82,7 +82,7 @@ public partial class MainWindow : Window
             var args = Environment.GetCommandLineArgs();
             if (args.Length > 1) OpenProject(args[1], args.Length > 2 ? args[2] : null, args.Length > 3 ? args[3] : null);
         }
-        catch (Exception ex) { Notice("无法启动 Node.js · " + ex.Message, true); Send.IsEnabled = Select.IsEnabled = false; }
+        catch (Exception ex) { Notice("无法启动 Node.js · " + ex.Message, true); Send.IsEnabled = DeepRead.IsEnabled = Select.IsEnabled = false; }
     }
     void Post(object obj)
     {
@@ -92,25 +92,25 @@ public partial class MainWindow : Window
     void Pick(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog { Filter = "TIA Portal V21 (*.ap21)|*.ap21", Title = "选择已关闭的离线工程" };
-        if (dialog.ShowDialog(this) == true) OpenProject(dialog.FileName);
+        if (dialog.ShowDialog(this) == true) OpenProject(dialog.FileName, readOnly: sender == DeepRead);
     }
     void DropProject(object sender, DragEventArgs e)
     {
         if (!busy && e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length == 1 && Path.GetExtension(files[0]).Equals(".ap21", StringComparison.OrdinalIgnoreCase)) OpenProject(files[0]);
     }
-    void OpenProject(string input, string? snapshot = null, string? demo = null, string? cachedId = null)
+    void OpenProject(string input, string? snapshot = null, string? demo = null, string? cachedId = null, bool readOnly = false)
     {
         if (busy) return;
         if (loaded) Prompt.Clear();
-        memory = default;
+        offlineRead = false; memory = default;
         Reset(); loaded = false; Stations.Children.Clear(); Project.Text = Path.GetFileNameWithoutExtension(input); Project.ToolTip = input;
         var label = cachedId != null ? "历史快照" : demo switch { "practice" => "故障练习", "baseline" => "正常对照", _ => "" };
-        Title = "LogicForge·序匠  ·  v2.1" + (label == "" ? "" : "   /   " + label);
+        Title = "LogicForge·序匠  ·  v2.2" + (label == "" ? "" : "   /   " + label);
         LabelText.Text = label; LabelPanel.Visibility = label.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         devices = Array.Empty<Station>(); focusStation = ""; DrawStations(); BuildBadge.Visibility = Visibility.Collapsed; BuildDetail.Text = "";
         Totals.Text = "正在读取…"; Build.Text = ""; Status.ToolTip = null; Folder.IsEnabled = false; StationTitle.Text = "PLC 站点";
         Heading.Text = "正在核对工程"; Intro.Text = "仅在副本操作，正在读取工程数据。";
-        SetBusy(false); Post(new { type = "open", input, snapshot, cachedId });
+        SetBusy(false); Post(new { type = "open", input, snapshot, cachedId, readOnly });
     }
     void Ready(bool available)
     {
@@ -118,25 +118,31 @@ public partial class MainWindow : Window
         Compare.Content = available ? "版本对比" : "最近快照";
         if (!available) Compare.ToolTip = "校验工程后重新打开本机历史快照，不重新编译";
         MemoryButton.IsEnabled = available;
-        loaded = available; busy = asking = false; Select.IsEnabled = true;
+        loaded = available; busy = asking = false; DeepRead.IsEnabled = Select.IsEnabled = true;
         Browse.IsEnabled = true; Catalog.IsEnabled = Transfers.IsEnabled = ReadOnly.IsEnabled = Lookup.IsEnabled = Develop.IsEnabled = Repair.IsEnabled = NewChat.IsEnabled = loaded; Stations.IsEnabled = All.IsEnabled = FocusChip.IsEnabled = Presets.IsEnabled = true;
+        if (offlineRead) {
+            Lookup.IsChecked = true;
+            ReadOnly.IsEnabled = Develop.IsEnabled = Repair.IsEnabled = Presets.IsEnabled = false;
+        }
         Send.IsEnabled = !locked; Send.Content = locked ? "请新建会话" : loaded ? "发送  ↑" : "选择工程";
         SelectLabel.Text = loaded ? "切换工程" : "选择工程";
         Loading.Visibility = Visibility.Collapsed;
-        Mode(); if (Status.Text.Length == 0) Status.Text = loaded ? "已就绪 · 仅发送提问后才会调用模型" : "等待选择工程";
+        ChatHeading.Text = offlineRead ? "本机追踪" : "新建诊断会话";
+        ChatHint.Text = offlineRead ? "输入变量名、地址或程序块号，也可以输入 GET/PUT 查看通信。" : "在下方输入现场读数、预期结果或想了解的程序逻辑。";
+        Mode(); if (Status.Text.Length == 0) Status.Text = offlineRead ? "已就绪 · 本机追踪" : loaded ? "已就绪 · 仅发送提问后才会调用模型" : "等待选择工程";
     }
     void SetBusy(bool isAsk)
     {
         Compare.IsEnabled = MemoryButton.IsEnabled = false;
         busy = true; asking = isAsk;
-        Catalog.IsEnabled = Transfers.IsEnabled = Browse.IsEnabled = Stations.IsEnabled = All.IsEnabled = FocusChip.IsEnabled = Presets.IsEnabled = Select.IsEnabled = NewChat.IsEnabled = ReadOnly.IsEnabled = Lookup.IsEnabled = Develop.IsEnabled = Repair.IsEnabled = false;
+        Catalog.IsEnabled = Transfers.IsEnabled = Browse.IsEnabled = Stations.IsEnabled = All.IsEnabled = FocusChip.IsEnabled = Presets.IsEnabled = DeepRead.IsEnabled = Select.IsEnabled = NewChat.IsEnabled = ReadOnly.IsEnabled = Lookup.IsEnabled = Develop.IsEnabled = Repair.IsEnabled = false;
         Loading.Visibility = Visibility.Visible; Send.Content = isAsk ? "停止" : "处理中…"; Send.IsEnabled = isAsk;
         Status.Text = isAsk ? "正在分析…" : "正在准备…";
     }
     void Reset()
     {
         Feed.Children.Clear(); ShowView(false); SetStation("");
-        Status.Text = ""; answer = trace = null; detail = null; ReadOnly.IsChecked = true;
+        Status.Text = ""; answer = trace = null; detail = null; if (offlineRead) Lookup.IsChecked = true; else ReadOnly.IsChecked = true;
         Output.Visibility = Visibility.Collapsed; verified = ""; locked = false; lastState = "";
     }
     void NewSession(object sender, RoutedEventArgs e)
@@ -214,6 +220,8 @@ public partial class MainWindow : Window
                 }
                 break;
             case "project":
+                offlineRead = e.TryGetProperty("readOnly", out var ro) && ro.GetBoolean();
+                if (offlineRead) Lookup.IsChecked = true;
                 RenderProject(e); ShowIndex(e.GetProperty("index"));
                 if (LabelText.Text == "历史快照") Build.Text = "采集时 · " + Build.Text;
                 break;
