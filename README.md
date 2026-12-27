@@ -1,12 +1,14 @@
-# LogicForge·序匠 v2.2 开发预览
+# LogicForge·序匠 | 博图 PLC 工程助手
 
 > AI 可以提出方案，但工程师保留决定权；自动化可以提高效率，但责任不能被自动化。
 
-**[v3.0 Agent 内核开发预览](docs/AGENT-V3.md)** 已提供独立命令行与 MCP 入口，可本机跨站追踪、比对参考版并生成带证据的提案。下文桌面产品仍为 v2.2，未发布 v3.0 正式版。
+**[Agent v3.0.0-alpha.1 预发布](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/tag/v3.0.0-alpha.1)** · [内核手册与实测范围](docs/AGENT-V3.md) · [稳定桌面版 v2.1](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/tag/v2.1)
+
+新版内核能从 PLC 变量追查跨站来源，比对参考快照并生成可审查的修改提案。下载命令行包后，使用 Node.js 22+ 运行 `node scripts/agent-demo.cjs` 即可体验虚构两站示例，无需博图或模型账号。本次预发布不含桌面安装器。
 
 在 Windows 上打开已有的博图 V21 工程，查变量、定位统计异常，或者让 MiMoCode 规划新的生产统计程序。先看清每个输入、公式和调用位置，确认后由本机在独立副本中建块、编译、保存并重开核验。
 
-本分支新增[只读采集与跨站追踪](desktop/README.md#只读采集与跨站追踪)。在工程副本查博图交叉引用和 GET/PUT 通信伙伴，不编译、不调用模型。以下公开下载仍为 v2.1。
+桌面源码 v2.2 开发版新增[只读采集与跨站追踪](desktop/README.md#只读采集与跨站追踪)。在工程副本查博图交叉引用和 GET/PUT 通信伙伴，不编译、不调用模型。以下桌面和向导下载仍为 v2.1。
 
 **[一键安装 Windows 版](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/download/v2.1/LogicForge-v2.1-Setup.exe)** · [完整离线 IO 向导](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/download/v2.1/LogicForge-IO-v2.1.zip) · [全部下载 v2.1](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/tag/v2.1) · [安装和使用手册](desktop/README.md) · [六站实测报告](desktop/benchmark-v2.0.md) · [更新记录](CHANGELOG.md) · [MIT 许可](LICENSE)
 

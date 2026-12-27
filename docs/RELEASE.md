@@ -1,17 +1,23 @@
-# LogicForge·序匠 v2.2
+# LogicForge·序匠 v3.0.0-alpha.1
 
 > AI 可以提出方案，但工程师保留决定权；自动化可以提高效率，但责任不能被自动化。
 
-**[安装与使用手册](https://github.com/Wangjiapeng0630/LogicForge-PLC/blob/v2.2/desktop/README.md)** · [更新记录](https://github.com/Wangjiapeng0630/LogicForge-PLC/blob/v2.2/CHANGELOG.md)
+本次预发布面向试用 Agent 内核的开发者和自动化工程师。下载 **LogicForge-Agent-v3.0.0-alpha.1.zip** 并对照 SHA256SUMS.txt 校验。解压后使用 Node.js 22 或更新版本，在包根目录运行以下命令。
 
-## 选择下载
+```powershell
+node scripts/agent-demo.cjs
+```
 
-- **LogicForge-v2.2-Setup.exe** 当前用户安装器，可选全局 Skill 和桌面快捷方式。升级前请关闭旧版。现有同名 Skill 会备份到技能目录之外。没有代码签名，请核对 SHA256SUMS.txt。
-- **LogicForge-v2.2-Windows.zip** 适合手动安装。安装器和便携包都保留离线手册和完整 Skill。
-- **LogicForge-IO-v2.2.zip** 已含 OCR 与 PDF 资源，解压后打开 wizard/index.html，全程可离线使用。
-- **LogicForge-PLC-v2.2.zip** 精简源码，含构建、CI 和测试脚本。OCR 和 PDF 可通过 npm run assets:restore 恢复。
-- **LogicForge-v2.2-Guide.html** 独立图文手册和 v2.0 实测报告。
+演示使用虚构数据，追踪一个包装计数变量的跨站来源。无需博图、模型账号或联网。真实工程采集需要 Windows、TIA Portal V21、Openness 权限和另行配置的本机 MCP。
 
-本次增加独立只读采集、本机交叉引用和 GET/PUT 跨站来源候选。实测只读服务 2.7.13，通信服务 4.8.0 可选。此入口不编译、不调用模型。桌面程序仍需 .NET 8 Desktop Runtime、Node.js 22+，工程采集需本机 V21、Openness 权限和 TiaMcpServer。AI 模式需 MiMoCode 与模型额度。安装、环境检测和回归测试不发起模型请求。
+## 能力与限制
 
-支持在审批后修改隔离副本，不提供在线下载。本版没有扩大 PLC 修改权限。
+- 可查读写、调用路径及 GET / PUT 来源候选，对照参考快照生成带完整差异、风险和回退说明的提案。
+- 常规 run 在本机执行。mimo 是可选的付费模型入口，可能向模型发送工程片段。使用前须核实数据授权。
+- MCP 仅提供查询和提案。通用文档限人工评审。限定统计修改与建块需工程师逐次批准，只在隔离副本执行，不支持在线下载。
+- 六站 V21 离线基线实测 80 个块、643 个变量，6 台 PLC 编译均为 0 错误、0 警告。对照练习版定位到 2 个块、3 处网络差异。该结果依赖指定的参考版本。
+- 本轮模型交互及批准后的写入链路使用模拟测试，未在真实副本导入候选稿。未验证实机行为或完整上位机逻辑。包内不含比赛工程、第三方 MCP 或模型凭据。
+
+[内核手册](https://github.com/Wangjiapeng0630/LogicForge-PLC/blob/v3.0.0-alpha.1/docs/AGENT-V3.md) · [测试范围](https://github.com/Wangjiapeng0630/LogicForge-PLC/blob/v3.0.0-alpha.1/docs/AGENT-V3.md#验证范围) · [稳定桌面版 v2.1](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/tag/v2.1)
+
+此版本为命令行预览。源码中的桌面端为 v2.2 开发版，本次未发布新的桌面安装器。
