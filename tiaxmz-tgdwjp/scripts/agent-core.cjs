@@ -6,7 +6,7 @@ const tools = require("./agent-tools.cjs"),
   plans = require("./agent-plan.cjs");
 const digest = (x) => sha(JSON.stringify(x));
 const key = (plc, id, n) => JSON.stringify([plc, id, n ?? null]);
-const version = "3.0.0-alpha.1";
+const version = "3.0.0-alpha.2";
 const limits =
   "仅离线静态证据。未核实执行条件、通信成功、地址别名、HMI 或现场行为。";
 function session(config, { budget = 48, signal, onEvent = () => {} } = {}) {
@@ -15,7 +15,8 @@ function session(config, { budget = 48, signal, onEvent = () => {} } = {}) {
     "工具预算需为 1 至 128",
   );
   const a = tools.open(config);
-  const station = config.plc;
+  const station = config.plc,
+    diagnostic = config.mode === "diagnose";
   if (station) a.current.plc(station);
   const { current, reference } = a;
   const id = randomUUID(),
@@ -37,7 +38,7 @@ function session(config, { budget = 48, signal, onEvent = () => {} } = {}) {
     sourceHash: current.d.sourceHash,
     index: current.stamp,
     reference: reference?.stamp,
-    localOnly: a.localOnly,
+    localOnly: a.localOnly || diagnostic,
   };
   let used = 0,
     closed = false,
@@ -72,6 +73,7 @@ function session(config, { budget = 48, signal, onEvent = () => {} } = {}) {
     return structuredClone(record);
   }
   function preview(spec) {
+    check(!diagnostic, "只读诊断不允许提案");
     active();
     a.guard();
     const source = structuredClone(spec);
@@ -244,8 +246,17 @@ function local(s, task) {
     return read("impact", { plc, id });
   };
   const station = task.plc ? { plc: task.plc } : {};
-  const project = read("overview");
   const mode = task.mode ?? "trace";
+  if (mode === "diagnose") {
+    try {
+      check(!s.identity.reference, "只读诊断禁止加载参考工程");
+      read("overview");
+      return require("./agent-diagnose.cjs").diagnose(s, task);
+    } catch (e) {
+      return s.report("stopped", { reason: e.message });
+    }
+  }
+  const project = read("overview");
   if (mode === "overview") return s.report("observed", { project });
   if (mode === "compare" || mode === "restore") {
     const diff = read("compare", station);
@@ -289,50 +300,14 @@ function local(s, task) {
         candidates: found.matches,
       });
   }
-  const queue = [found.matches[0]],
-    visited = new Set(),
-    networks = new Set(),
-    traces = [],
-    impacts = new Map();
-  const net = (x) => {
-    const k = key(x.plc, x.id, x.n);
-    if (networks.has(k)) return;
-    networks.add(k);
-    page("network", { plc: x.plc, id: x.id, n: x.n });
-    const b = key(x.plc, x.id);
-    if (!impacts.has(b))
-      impacts.set(b, read("impact", { plc: x.plc, id: x.id }));
-  };
+  const traces = [];
+  let impact;
   try {
-    while (queue.length) {
-      const { plc, term } = queue.shift(),
-        k = JSON.stringify([plc, term]);
-      if (visited.has(k)) continue;
-      visited.add(k);
-      const view = read("lookup", { plc, term });
-      traces.push({
-        plc,
-        term,
-        origins: view.origins,
-        edges: view.edges,
-        notes: view.notes,
-        nativeRows: view.nativeRows,
-        rows: view.rows,
-        omitted: view.omitted,
-      });
-      for (const x of view.links) {
-        net(x);
-        queue.push({ plc: x.from, term: x.label || x.src });
-      }
-      for (const x of view.edges) {
-        net(x);
-        // Follow incoming communication for operands that have no local writer.
-        if (x.depth === 0)
-          for (const input of x.inputs)
-            if (!view.edges.some((y) => y.depth > 0 && y.symbol === input))
-              queue.push({ plc, term: input });
-      }
-    }
+    impact = require("./agent-trace.cjs").collect(
+      s,
+      found.matches[0],
+      traces,
+    ).impact;
   } catch (e) {
     return s.report("stopped", { reason: e.message, traces });
   }
@@ -341,7 +316,7 @@ function local(s, task) {
   );
   return s.report(hit ? "observed" : "needs_input", {
     traces,
-    impact: [...impacts.values()],
+    impact,
     question: hit
       ? undefined
       : "没有足够的匹配证据，请核对站点、名称及外部来源。",

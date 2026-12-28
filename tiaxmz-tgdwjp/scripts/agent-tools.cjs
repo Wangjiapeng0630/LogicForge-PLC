@@ -229,6 +229,10 @@ function validate(tool, a) {
   }
 }
 function open(config) {
+  check(
+    config.mode !== "diagnose" || !config.reference,
+    "只读诊断禁止加载参考工程",
+  );
   const input = config.input ? fs.realpathSync.native(config.input) : undefined;
   const current = load(config.snapshot, input),
     { d, plc, block, snapshot } = current;

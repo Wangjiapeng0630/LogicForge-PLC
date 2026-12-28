@@ -4,6 +4,8 @@
 
 **[Agent v3.0.0-alpha.1 预发布](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/tag/v3.0.0-alpha.1)** · [内核手册与实测范围](docs/AGENT-V3.md) · [稳定桌面版 v2.1](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/tag/v2.1)
 
+开发分支 **v3.0.0-alpha.2** 新增[无参考版本的本机诊断](docs/AGENT-V3.md#没有正常版本时怎么查)。在源码目录执行 `node tiaxmz-tgdwjp/scripts/agent-demo.cjs diagnose`，试查包装线计数异常。使用静态规则，无需模型账号。已发布的 alpha.1 包不含该命令。
+
 新版内核能从 PLC 变量追查跨站来源，比对参考快照并生成可审查的修改提案。下载命令行包后，使用 Node.js 22+ 运行 `node scripts/agent-demo.cjs` 即可体验虚构两站示例，无需博图或模型账号。本次预发布不含桌面安装器。
 
 在 Windows 上打开已有的博图 V21 工程，查变量、定位统计异常，或者让 MiMoCode 规划新的生产统计程序。先看清每个输入、公式和调用位置，确认后由本机在独立副本中建块、编译、保存并重开核验。

@@ -149,6 +149,19 @@ function operation(net, r) {
     pins.map((p) => p.pin + "=" + p.value).join(", ") +
     ")" +
     (expr ? "   " + expr : "");
+  // Only associate contacts within this rung. Negative and edge contacts are not reset evidence.
+  let rung = start - 1;
+  while (rung >= 0 && !/^\s*(?:RUNG|END_RUNG|NETWORK)\b/.test(lines[rung]))
+    rung--;
+  const reset = /^\s*RUNG\b/.test(lines[rung])
+    ? net.refs.find(
+        (t) =>
+          t.line > net.first + rung &&
+          t.line < net.first + start &&
+          /^Contact$/i.test(t.op) &&
+          /清零|复位|reset/i.test(t.symbol),
+      )?.symbol
+    : undefined;
   const notes = [];
   if (
     r.op === "Add" &&
@@ -161,12 +174,18 @@ function operation(net, r) {
     r.op === "Move" &&
     pins[0].value.match(/^[+-]?\d+(?:\.\d+)?$/) &&
     Number(pins[0].value) !== 0 &&
-    net.refs.some(
-      (v) => /Contact$/i.test(v.op) && /清零|复位|reset/i.test(v.symbol),
-    )
+    reset
   )
     notes.push("此网络有清零或复位触点，同时存在非零赋值，请核对支路和期望值");
   return {
+    facts: {
+      operator: r.op,
+      expression: expr,
+      pins,
+      reset,
+      first: net.first + start,
+      output: r.line,
+    },
     summary,
     notes,
     inputs: uniq(pins.map((p) => p.symbol).filter(Boolean)),
@@ -421,6 +440,8 @@ function analyze(dir, query, station = "", automatic = false, indexed) {
         id: x.id,
         n: x.n,
         symbol: x.symbol,
+        operator: x.op,
+        operation: op?.facts,
         inputs: op?.inputs || [],
         route: pathText || "未确认 OB 调用路径",
       });

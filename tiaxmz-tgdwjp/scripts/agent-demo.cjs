@@ -9,6 +9,7 @@ const { scan } = require("./tia-review.cjs");
 const { main } = require("./agent.cjs");
 
 async function demo() {
+  const fault = process.argv[2] === "diagnose";
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "logicforge-demo-"));
   function station(plc, tags, code) {
     const source = plc + ".s7dcl";
@@ -44,7 +45,7 @@ async function demo() {
         "NETWORK",
         "Add(",
         ' in1 := "Blue",',
-        ' in2 := "Green",',
+        fault ? ' in2 := "Blue",' : ' in2 := "Green",',
         ' out => "Packed"',
         ")",
         "END_NETWORK",
@@ -81,7 +82,11 @@ async function demo() {
       },
     };
     fs.writeFileSync(path.join(dir, "index.json"), JSON.stringify(snapshot));
-    await main(["trace", dir, "Display 的 %MW20 从哪里来？"]);
+    await main(
+      fault
+        ? ["diagnose", dir, "Display 的 %MW20 箱数只跟着蓝箱变，绿箱增加时不变"]
+        : ["trace", dir, "Display 的 %MW20 从哪里来？"],
+    );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

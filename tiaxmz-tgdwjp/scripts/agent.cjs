@@ -94,10 +94,77 @@ function formatReport(out) {
     )
       lines.push("仅显示部分结果");
   }
+  for (const d of out.diagnoses || []) {
+    lines.push(
+      "",
+      d.plc +
+        " / " +
+        d.term +
+        " " +
+        (d.address || "") +
+        " · " +
+        d.findings.length +
+        " 条待核线索",
+    );
+    for (const f of d.findings)
+      lines.push(
+        "  " +
+          f.plc +
+          " " +
+          f.id +
+          " N" +
+          f.n +
+          " L" +
+          f.first +
+          "–" +
+          f.output +
+          "  " +
+          f.summary +
+          "。" +
+          f.check +
+          "  [证据 " +
+          f.evidence.join(",") +
+          "]",
+      );
+    for (const e of d.sources)
+      lines.push(
+        "  " +
+          e.line +
+          " · " +
+          e.route +
+          "  [网络 " +
+          e.evidence.slice(2).join(",") +
+          "]",
+      );
+    for (const link of d.links)
+      lines.push(
+        "  " +
+          link.plc +
+          " " +
+          link.id +
+          " N" +
+          link.n +
+          " " +
+          link.op +
+          " [网络 " +
+          link.evidence.slice(2).join(",") +
+          "]",
+      );
+    for (const w of [...d.origins, ...d.warnings]) lines.push("  待核对  " + w);
+    if (d.assumption) lines.push(d.assumption);
+    for (const r of d.results)
+      lines.push(
+        r.unknown ||
+          r.steps.map((t) => t.symbol + "=" + t.value).join(" → ") +
+            (r.expected === undefined ? "" : "  期望 " + r.expected) +
+            (r.observed === undefined ? "" : "  观测 " + r.observed) +
+            (r.unused.length ? "  算式未引用 " + r.unused.join("、") : ""),
+      );
+  }
   if (out.question) lines.push(out.question);
   if (out.reason) lines.push(out.reason);
-  for (const x of out.candidates || [])
-    lines.push(x.plc + "  " + x.term + "  " + (x.address || ""));
+  for (const [i, x] of (out.candidates || []).entries())
+    lines.push(i + 1 + ". " + x.plc + "  " + x.term + "  " + (x.address || ""));
   for (const gap of out.gaps || []) lines.push("覆盖提示  " + gap);
   lines.push("本轮读取 " + out.evidence.length + " 项证据");
   return lines
@@ -107,10 +174,90 @@ function formatReport(out) {
       " ",
     );
 }
+// No provider, shell, task file, approval or execution channel in this loop.
+async function consult(
+  snapshot,
+  input = process.stdin,
+  output = process.stdout,
+) {
+  const io = require("node:readline").createInterface({
+    input,
+    output,
+    terminal: !!(input.isTTY && output.isTTY),
+  });
+  const show = (text) =>
+    output.write(
+      text.replace(
+        /[\x00-\x09\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g,
+        " ",
+      ) + "\n",
+    );
+  let previous,
+    events = [];
+  const prompt = () => output.write("序匠 > ");
+  show(
+    "本机只读诊断 · 请输入含变量名或地址的故障描述。可输入 选择 1、证据 5 或 退出。",
+  );
+  try {
+    prompt();
+    for await (const line of io) {
+      const text = line.trim();
+      if (/^(退出|exit)$/i.test(text)) break;
+      try {
+        if (!text) continue;
+        const evidence = text.match(/^证据\s*(\d+)$/);
+        if (evidence) {
+          const record = events[Number(evidence[1]) - 1];
+          check(record, "本轮没有该证据编号。");
+          const v = record.value;
+          const body =
+            record.name === "network"
+              ? [v.plc, v.id, "N" + v.n, "\n" + v.source].join(" ")
+              : JSON.stringify(record, null, 2);
+          show(
+            record.name !== "network" && body.length > 6000
+              ? body.slice(0, 6000) + "\n… 仅显示前 6000 字符"
+              : body,
+          );
+          continue;
+        }
+        const choice = text.match(/^选择\s*(\d+)$/);
+        const task = { snapshot, mode: "diagnose", goal: text };
+        if (choice) {
+          const selected = previous?.candidates?.[Number(choice[1]) - 1];
+          check(selected, "请先看候选编号。");
+          Object.assign(task, {
+            goal: previous.goal,
+            plc: selected.plc,
+            term: selected.term,
+          });
+        }
+        const lastIndex = previous?.index;
+        previous = undefined;
+        events = [];
+        const current = [];
+        const s = session(task, { onEvent: (e) => current.push(e) });
+        if (choice)
+          check(lastIndex === s.identity.index, "快照已变，请重新输入问题。");
+        const out = local(s, task);
+        events = current;
+        previous = out;
+        show(formatReport(out));
+      } catch (e) {
+        show("诊断未完成 · " + e.message);
+      } finally {
+        prompt();
+      }
+    }
+  } finally {
+    io.close();
+  }
+}
 async function main([cmd, file, target, flag, ...rest]) {
   check(!rest.length, "参数过多");
-  if (cmd === "trace" && file && target) {
-    const task = { snapshot: file, goal: target, plc: flag };
+  if (cmd === "consult" && file && !target) return consult(file);
+  if (["trace", "diagnose"].includes(cmd) && file && target) {
+    const task = { mode: cmd, snapshot: file, goal: target, plc: flag };
     const out = local(session(task), task);
     console.log(formatReport(out));
     if (out.state === "stopped") process.exitCode = 1;
@@ -144,9 +291,13 @@ async function main([cmd, file, target, flag, ...rest]) {
       file &&
       target &&
       (!flag || flag === "--review"),
-    "trace <快照目录> <问题> [PLC] | run 或 mimo <任务.json> <新结果目录> [--review] | capture <工程> <新目录> | compile-copy <工程> <新目录> | serve <任务.json>",
+    "consult <快照目录> | trace 或 diagnose <快照目录> <问题> [PLC] | run 或 mimo <任务.json> <新结果目录> [--review] | capture <工程> <新目录> | compile-copy <工程> <新目录> | serve <任务.json>",
   );
   const task = configure(file);
+  check(
+    task.mode !== "diagnose" || (cmd === "run" && !flag),
+    "只读诊断仅允许本机 run 且禁止审批",
+  );
   const controller = new AbortController();
   process.once("SIGINT", () => controller.abort());
   const { destination } = require("./agent-execute.cjs");
@@ -163,6 +314,7 @@ async function main([cmd, file, target, flag, ...rest]) {
       ? await require("./agent-mimo.cjs").mimo(s, dest, controller.signal)
       : local(s, task);
   save(path.join(dest, "report.json"), out);
+  if (task.mode === "diagnose") console.log(formatReport(out));
   console.log(
     JSON.stringify(
       {
@@ -197,4 +349,4 @@ if (require.main === module)
     console.error(e.message);
     process.exitCode = 1;
   });
-module.exports = { main, transport, configure };
+module.exports = { main, transport, configure, consult };
