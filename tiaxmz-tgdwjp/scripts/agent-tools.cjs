@@ -230,6 +230,11 @@ function validate(tool, a) {
 }
 function open(config) {
   check(
+    (config.sequence === undefined && config.timing === undefined) ||
+      config.mode === "diagnose",
+    "时序验证仅支持本机 diagnose",
+  );
+  check(
     config.mode !== "diagnose" || !config.reference,
     "只读诊断禁止加载参考工程",
   );

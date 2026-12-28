@@ -100,6 +100,22 @@ function diagnose(s, task) {
     return ask("请指定一个目标标签或地址和 PLC 站点。", matches);
   if (matches.length > 1 && matches.some((m) => m.term !== matches[0].term))
     return ask("发现多个目标，请明确要诊断的变量和站点。", matches);
+  const timing =
+    task.timing === true ||
+    task.sequence !== undefined ||
+    (task.timing === undefined &&
+      task.probes === undefined &&
+      task.samples === undefined &&
+      /上升沿|下降沿|扫描末|同一扫描|后写覆盖|复位时序|时序异常|定时器复位/.test(
+        goal,
+      ));
+  if (timing)
+    check(
+      task.probes === undefined &&
+        task.samples === undefined &&
+        (!Object.hasOwn(task, "sequence") || !!task.sequence),
+      "时序验证需单独使用有效的 sequence",
+    );
   const samples = task.samples ?? [];
   if (task.probes !== undefined) {
     validateProbes(task.probes);
@@ -148,8 +164,20 @@ function diagnose(s, task) {
       term,
       address,
       findings,
+      timing:
+        timing && matches.length === 1
+          ? require("./agent-timing.cjs").testTiming(
+              s,
+              traces[0],
+              task.sequence,
+              omitted ||
+                origins.length ||
+                links.length ||
+                warnings.some((w) => /未确认|截断|不完整/.test(w)),
+            )
+          : undefined,
       verification:
-        matches.length === 1 && !samples.length
+        !timing && matches.length === 1 && !samples.length
           ? infer(
               s,
               traces[0],
@@ -177,6 +205,11 @@ function diagnose(s, task) {
       diagnoses,
     );
   const d = diagnoses[0];
+  if (timing) {
+    if (d.timing?.status === "supported")
+      return s.report("observed", { diagnoses });
+    return ask(d.timing?.question || "请核实扫描路径。", [], diagnoses);
+  }
   if (
     samples.length &&
     (!d.results.length ||

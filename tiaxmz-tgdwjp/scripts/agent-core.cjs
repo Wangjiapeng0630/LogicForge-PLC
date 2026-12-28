@@ -6,7 +6,7 @@ const tools = require("./agent-tools.cjs"),
   plans = require("./agent-plan.cjs");
 const digest = (x) => sha(JSON.stringify(x));
 const key = (plc, id, n) => JSON.stringify([plc, id, n ?? null]);
-const version = "3.0.0-alpha.3";
+const version = "3.0.0-alpha.4";
 const limits =
   "仅离线静态证据。未核实执行条件、通信成功、地址别名、HMI 或现场行为。";
 function session(config, { budget = 48, signal, onEvent = () => {} } = {}) {

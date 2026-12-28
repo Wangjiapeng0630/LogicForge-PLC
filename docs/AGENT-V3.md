@@ -1,4 +1,4 @@
-# LogicForge·序匠 | Agent 内核 v3.0.0-alpha.3 开发版
+# LogicForge·序匠 | Agent 内核 v3.0.0-alpha.4 开发版
 
 > AI 可以提出方案，但工程师保留决定权；自动化可以提高效率，但责任不能被自动化。
 
@@ -41,6 +41,42 @@ node $agent diagnose 'D:\Review\snapshot' '合格率显示 8%，复位后是 1%'
 - 规则检查重复加数、顶层常量零除数、百分比语境下的比值倍率，以及复位语境下同梯级正触点后的非零 Move。只解析受支持的结构化指令和由 IN 引脚、十进制数、括号与四则运算组成的 Calculate 表达式。变量按名称或地址匹配，无法理解任意故障描述。局部算术向上追两层，识别到通信伙伴时可继续查源站。通信成功与支路实际导通仍需核对。
 - 缺少输入、循环依赖、无法区分多处写入或分母为零时不输出该样本数值。跨站来源不代入样本。推算未模拟 PLC 类型、溢出、扫描周期、脉冲、定时器或画面缩放。零条线索不代表程序正确。
 - 此模式禁止 reference、模型、提案和审批执行。observed 只表示发现静态线索，needs_input 表示需补充信息，stopped 表示本轮中止。
+
+## 时序和状态诊断
+
+alpha.4 支持逐扫描检验。先从快照取得目标的写入位置、调用顺序、布尔信号、数值输入、边沿记忆位和定时器实例。在仓库根目录运行下例，便携包去掉命令路径中的 `tiaxmz-tgdwjp/`。
+
+```powershell
+node tiaxmz-tgdwjp/scripts/agent.cjs timing 'D:\Review\snapshot' 'Station 的 Speed 触发沿是否正确'
+node tiaxmz-tgdwjp/scripts/agent.cjs run .\timing.json .\timing-result
+```
+
+交互模式可输入 `时序 Station 的 Speed 何时写入`，再输入 `序列`、一个空格和单行 sequence 对象。下例假定快照中 Sensor 的正沿用 Latch 存储上次值，触发一次写 8。目标原值为 2，期望在下降沿才写 8。请替换成自己的信号与记录。
+
+```json
+{
+  "snapshot": "./snapshot",
+  "mode": "diagnose",
+  "goal": "Station 的 Speed 更新时机不对",
+  "timing": true,
+  "sequence": {
+    "source": "synthetic",
+    "initial": {"value": 2, "memory": {"Latch": false}},
+    "rows": [
+      {"dtMs": 0, "inputs": {"Sensor": false}, "observed": 2, "expected": 2},
+      {"dtMs": 8, "inputs": {"Sensor": true}, "observed": 8, "expected": 2},
+      {"dtMs": 9, "inputs": {"Sensor": true}, "observed": 8, "expected": 2},
+      {"dtMs": 8, "inputs": {"Sensor": false}, "observed": 8, "expected": 8}
+    ]
+  }
+}
+```
+
+- 每行是一轮调用，dtMs 为上次调用至本次的毫秒间隔。输入在调用点取值，observed 与 expected 是所列网络执行后的末值。1 至 128 行，不能与 samples、probes 混用。人工序列标 synthetic，已有记录可标 recorded。普通趋势图不能保证覆盖每个扫描。
+- 定时器需在 initial.timers 中按实例名声明初态，例如 `{"TimerDB":{"active":false,"elapsedMs":0,"q":false}}`。active 表示上次使能（TONR 还要求未复位），elapsedMs 表示已累计时间，TOF 另需 q。离散模型先按上次使能考虑间隔，再处理当前输入和复位。边沿要求给定独立记忆初值。参阅 Siemens STEP 7 V21 的[上升沿](https://docs.tia.siemens.cloud/r/en-us/v21/lad-s7-1200-s7-1500-s7-1200-g2/bit-logic-operations-s7-1200-s7-1500-s7-1200-g2/p-scan-operand-for-positive-signal-edge-s7-1200-s7-1500-s7-1200-g2?contentId=s7_wEUjrTWNDuj1RbiydBQ)、[下降沿](https://docs.tia.siemens.cloud/r/en-us/v21/lad-s7-1200-s7-1500-s7-1200-g2/bit-logic-operations-s7-1200-s7-1500-s7-1200-g2/n-scan-operand-for-negative-signal-edge-s7-1200-s7-1500-s7-1200-g2)、[TONR](https://docs.tia.siemens.cloud/r/en-us/v21/lad-s7-1200-s7-1500-s7-1200-g2/timer-operations-s7-1200-s7-1500-s7-1200-g2/tonr-time-accumulator-s7-1200-s7-1500-s7-1200-g2?tocId=DsG8YU_4mfuuGAraHhBR2w) 和 [TOF](https://docs.tia.siemens.cloud/r/en-us/v21/lad-s7-1200-s7-1500-s7-1200-g2/timer-operations-s7-1200-s7-1500-s7-1200-g2/tof-generate-off-delay-s7-1200-s7-1500-s7-1200-g2?contentId=tduU5NPra2zAa2IVt4F4Sg)。
+- 在 report.json 的 diagnoses[].timing 中查看 order、writers、scans、hypotheses 以及冲突扫描。先用原路径复核观测，再分别反转一个边沿或在同扫冲突中保留前写值。后者只用于定位覆盖，不代表可以删除清零或保护逻辑。判为 supported 至少需要 3 行，边沿还要出现两个方向的变化。假设仅解释这段窗口。
+- 仅支持 OB1 和由其单次无条件直接调用的 FC，处理目标写入所在网络的部分 LAD 导出格式。支持普通及反相触点、P/N 边沿、部分并联接线、固定时基的 TONR/TOF、Move 及受限四则运算。其他网络产生的数值作为外部输入。缺失初态、未知接线、观测冲突或多个解释未排除时不作唯一归因。
+- 未模拟中断、漏扫、跨站传输、CPU 定时器刷新细节、共享存储别名、类型溢出和 HMI 异步写入。应另查实际调用条件、边沿位是否被其他网络复用以及定时器复位和数据采集时刻。保持本机只读，不能用于下载或现场强制。
 
 ## 用反例区分故障假设
 
@@ -152,6 +188,7 @@ node $agent run D:\Review\task.json D:\Review\result-1
 
 ## 验证范围
 
+- alpha.4 使用同一基线的另外三份独立 V21 离线副本，分别改变更新沿、写零条件、计时复位沿。每份仅一处网络发生源码差异，保存重开后重新采集 6 站 80 块。三组连续合成序列都定位到注入位置，正常对照逐扫描相符，冲突与缺少记忆初值时不输出唯一解释。覆盖案例只定位后写使能，不能推断正确的替换信号。未运行 PLCSIM 或实机。
 - alpha.3 在三份独立 V21 离线副本中分别注入接错同类型输入、计时除数变化、比值输入颠倒。每份通过目标站编译、保存、重开编译和回读，再采集 6 站 80 块。每份仅 1 块 1 网络与基线不同。先生成 7、8、9 个候选，再用每例 3 组合成数据排除 6、7、8 个候选。故意矛盾的观测均暂停归因，对照均未报算式不符。开发者知晓故障类型，三份来自同一基线，不代表陌生工程准确率。没有运行现场 PLC、仿真器或模型。
 - alpha.2 复用已有六站练习快照，诊断过程中未加载参考版本。事后对照，3 条候选与 2 个块内的 3 处人为差异位置吻合。对照版未触发这三条规则。开发时已知故障类型，属于回归验证。另在具备连接信息的快照上追查订单总量来源。没有重新采集、编译或运行模型。
 - alpha.1 在 Windows 上用六站决赛项目的 V21 离线副本采集和编译。6 台 PLC 均为 0 错误、0 警告，读取 80 个程序块和 643 个标签。与同一基线的既有快照比对，80 个块无差异。未完整审计两台 PC 站。
@@ -160,4 +197,4 @@ node $agent run D:\Review\task.json D:\Review\result-1
 
 ## 自动验证
 
-在源码仓库用 `node --test tests/agent.test.cjs tests/diagnosis.test.cjs tests/hypotheses.test.cjs` 验证内核，用 `npm test -- --full --windows` 执行全套回归。测试不发送模型请求，审批与导入测试使用模拟服务。
+在源码仓库用 `node --test tests/agent.test.cjs tests/diagnosis.test.cjs tests/hypotheses.test.cjs tests/timing.test.cjs` 验证内核，用 `npm test -- --full --windows` 执行全套回归。测试不发送模型请求，审批与导入测试使用模拟服务。

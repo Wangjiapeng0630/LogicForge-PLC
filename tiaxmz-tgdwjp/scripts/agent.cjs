@@ -126,6 +126,8 @@ function formatReport(out) {
           f.evidence.join(",") +
           "]",
       );
+    if (d.timing)
+      lines.push(...require("./agent-timing.cjs").describeTiming(d.timing));
     const v = d.verification;
     if (v?.hypotheses) {
       const pending = v.status === "untested";
@@ -269,7 +271,7 @@ async function consult(
     events = [];
   const prompt = () => output.write("序匠 > ");
   show(
-    "本机只读诊断 · 请输入含变量名或地址的故障描述。可输入 选择 1、证据 5、合成样本 JSON、记录样本 JSON 或 退出。",
+    "本机只读诊断 · 请输入含变量名或地址的故障描述。可输入 选择 1、证据 5、合成样本 JSON、记录样本 JSON、时序 问题、序列 JSON 或 退出。",
   );
   try {
     prompt();
@@ -296,11 +298,25 @@ async function consult(
         }
         const choice = text.match(/^选择\s*(\d+)$/);
         const task = { snapshot, mode: "diagnose", goal: text };
+        const timing = text.match(/^时序\s+(.+)$/),
+          sequence = text.match(/^序列\s+(.+)$/);
+        if (timing) Object.assign(task, { timing: true, goal: timing[1] });
+        if (sequence) {
+          const d = previous?.diagnoses?.length === 1 && previous.diagnoses[0];
+          check(d?.timing?.order, "请先用时序命令定位目标。");
+          Object.assign(task, {
+            goal: previous.goal,
+            plc: d.plc,
+            term: d.term,
+            sequence: JSON.parse(sequence[1]),
+          });
+        }
         if (choice) {
           const selected = previous?.candidates?.[Number(choice[1]) - 1];
           check(selected, "请先看候选编号。");
           Object.assign(task, {
             goal: previous.goal,
+            timing: previous.timingQuery,
             plc: selected.plc,
             term: selected.term,
           });
@@ -328,11 +344,11 @@ async function consult(
         events = [];
         const current = [];
         const s = session(task, { onEvent: (e) => current.push(e) });
-        if (choice || probe)
+        if (choice || probe || sequence)
           check(lastIndex === s.identity.index, "快照已变，请重新输入问题。");
         const out = local(s, task);
         events = current;
-        previous = out;
+        previous = { ...out, timingQuery: task.timing };
         probes = task.probes;
         show(formatReport(out));
       } catch (e) {
@@ -348,8 +364,15 @@ async function consult(
 async function main([cmd, file, target, flag, ...rest]) {
   check(!rest.length, "参数过多");
   if (cmd === "consult" && file && !target) return consult(file);
-  if (["trace", "diagnose"].includes(cmd) && file && target) {
-    const task = { mode: cmd, snapshot: file, goal: target, plc: flag };
+  if (["trace", "diagnose", "timing"].includes(cmd) && file && target) {
+    const task = {
+      ...(cmd === "timing"
+        ? { mode: "diagnose", timing: true }
+        : { mode: cmd }),
+      snapshot: file,
+      goal: target,
+      plc: flag,
+    };
     const out = local(session(task), task);
     console.log(formatReport(out));
     if (out.state === "stopped") process.exitCode = 1;
@@ -383,7 +406,7 @@ async function main([cmd, file, target, flag, ...rest]) {
       file &&
       target &&
       (!flag || flag === "--review"),
-    "consult <快照目录> | trace 或 diagnose <快照目录> <问题> [PLC] | run 或 mimo <任务.json> <新结果目录> [--review] | capture <工程> <新目录> | compile-copy <工程> <新目录> | serve <任务.json>",
+    "consult <快照目录> | trace、diagnose 或 timing <快照目录> <问题> [PLC] | run 或 mimo <任务.json> <新结果目录> [--review] | capture <工程> <新目录> | compile-copy <工程> <新目录> | serve <任务.json>",
   );
   const task = configure(file);
   check(
