@@ -1,4 +1,4 @@
-# LogicForge·序匠 | Agent 内核 v3.0.0-alpha.4 开发版
+# LogicForge·序匠 | Agent 内核 v3.0.0-alpha.5 开发版
 
 > AI 可以提出方案，但工程师保留决定权；自动化可以提高效率，但责任不能被自动化。
 
@@ -41,6 +41,42 @@ node $agent diagnose 'D:\Review\snapshot' '合格率显示 8%，复位后是 1%'
 - 规则检查重复加数、顶层常量零除数、百分比语境下的比值倍率，以及复位语境下同梯级正触点后的非零 Move。只解析受支持的结构化指令和由 IN 引脚、十进制数、括号与四则运算组成的 Calculate 表达式。变量按名称或地址匹配，无法理解任意故障描述。局部算术向上追两层，识别到通信伙伴时可继续查源站。通信成功与支路实际导通仍需核对。
 - 缺少输入、循环依赖、无法区分多处写入或分母为零时不输出该样本数值。跨站来源不代入样本。推算未模拟 PLC 类型、溢出、扫描周期、脉冲、定时器或画面缩放。零条线索不代表程序正确。
 - 此模式禁止 reference、模型、提案和审批执行。observed 只表示发现静态线索，needs_input 表示需补充信息，stopped 表示本轮中止。
+
+## V18 仿真记录复核
+
+alpha.5 只支持一类已知试验，即 LF_Proof/v1 双路径百分比更新沿。Node.js 22+ 负责回放，PowerShell 7 负责 V18 XML 对照。两者都只读已有材料，不打开工程、不启动仿真、不调用模型。实际试验还需单独准备经工程师批准的隔离副本、专门的测试入口和仅使用内部 Softbus 的新 PLCSIM 实例。不要把测试入口用于生产或连接实体设备。
+
+在仓库或 CLI 包根目录，使用本机已有文件执行以下命令。结果目录必须全新，且位于两份快照外。
+
+```powershell
+pwsh -NoProfile -File ./tools/verify-sim.ps1 -Plan ./plan.json -Capture ./capture.json -Exports ./exports -Output ./result-01
+```
+
+- exports 放原始 FC 的 V18 Openness 导出（如 FC6.xml）和编译后回读的 read-LF_Ref.xml、read-LF_Mut.xml。脚本按计划将原网络的六个符号换成内部测试变量，只允许 FC92 的 NContact 改成 PContact，逐一比较完整 FlgNet。XML 结构或 UId 变化也会拒绝。此处不校验 OB1、其他网络、在线块或跨版本工程等价性。
+- plan.json 示例见下方。正常和故障各需一个受支持的 LAD 快照目录，路径相对计划文件。index 为各自 index.json 文件原始字节的 SHA-256 小写十六进制。先检查站点、网络、变量绑定和快照来源。inactive 列出在隔离测试中不生效、在快照模型中固定为假的其他布尔输入。
+- capture.json 由采集宿主保存。包含 source 为 `tia-v18-monitor`、transport 为 `PLCSIM Softbus`、与计划一致的 plc 和 instance、确认停止后的 stopped 为 true，以及 samples 数组。数组应是同一运行完成后两次独立读取的快照。采集宿主可对博图 LF_Proof 表的两份辅助功能文本分别调用 `require("./tiaxmz-tgdwjp/scripts/agent-sim.cjs").sample(tree)`，便携包去掉路径中的 tiaxmz-tgdwjp/。返回 time（UTC 时间）和 rows（带行号的 TagName、Address、MonitorValue 原始单元格行）。只支持本次测试的辅助功能文本格式，未提供独立桌面采集器。传入自制 JSON、改时间戳或重放旧记录都不能证明本次实际运行。每次实验要换新的正 DInt 完成标记并保留独立证据。
+- 只回放记录时可用 `node tiaxmz-tgdwjp/scripts/agent.cjs verify-sim plan.json capture.json result-02`。该命令跳过 XML 对照。report.json 给出两份输入摘要、两组快照推算、实测与规则期望、首次分歧和反例。matched 只表示本窗口匹配，conflict 或输入不全均以非零退出。完整复核还应看到 networks.json 和联检 PASS。任何结果均不授予改写或装载权限。
+
+```json
+{
+  "profile":"LF_Proof/v1", "instance":"替换为新实例", "stamp":12345,
+  "plc":"Station", "block":"FC6", "network":4, "term":"Rate",
+  "signal":"Sensor", "memory":"Latch", "enable":"Run",
+  "numerator":"Good", "denominator":"Total", "inactive":["Clear"],
+  "normal":{"snapshot":"normal","index":"替换为正常快照摘要"},
+  "fault":{"snapshot":"fault","index":"替换为故障快照摘要"}
+}
+```
+
+**固定实验约定**。仅用于解释本次试验的内部地址。两条路径初值 25，记忆位均为假，使能为真，分母 10，连续五次扫描中信号为 0、1、1、0、0，分子为 2、3、4、4、5。FC91 在下降沿更新，FC92 在上升沿更新。测试 OB1 逐扫描锁存结果，最后写入完成标记。监视表读取的是锁存结果。中间输入按测试约定还原，dtMs 的 0 仅为占位，拒绝定时器路径。
+
+| 变量（前缀 LF_） | 本次测试表地址 |
+| --- | --- |
+| Stamp、Scan | %MD600、%MD604 |
+| Signal、Enable、Bit_Ref、Bit_Mut | %M608.0 至 %M608.3 |
+| A1、B1 到 A5、B5 | 从 %MD620 至 %MD656，每项 4 字节，A/B 交错 |
+| Good、Total、Value_Ref、Value_Mut | %MD660、%MD664、%MD668、%MD672 |
+
 
 ## 时序和状态诊断
 
@@ -188,6 +224,7 @@ node $agent run D:\Review\task.json D:\Review\result-1
 
 ## 验证范围
 
+- alpha.5 在决赛项目的 V18 专用副本中提取一处网络，以内部变量替代外部信号，目标站编译 0 错误、0 警告。本机 S7-PLCSIM V18 单实例运行一次，读到正常 25、25、25、40、40，故障 25、30、30、30、30。两次读表一致，随后已停止。与同源 V21 快照的两组时序预测吻合。运行由外部宿主通过界面完成。仅涉及一个已知的触发沿故障，未覆盖整站原 OB1、跨站通信、真实 I/O、定时器、延迟或实机。
 - alpha.4 使用同一基线的另外三份独立 V21 离线副本，分别改变更新沿、写零条件、计时复位沿。每份仅一处网络发生源码差异，保存重开后重新采集 6 站 80 块。三组连续合成序列都定位到注入位置，正常对照逐扫描相符，冲突与缺少记忆初值时不输出唯一解释。覆盖案例只定位后写使能，不能推断正确的替换信号。未运行 PLCSIM 或实机。
 - alpha.3 在三份独立 V21 离线副本中分别注入接错同类型输入、计时除数变化、比值输入颠倒。每份通过目标站编译、保存、重开编译和回读，再采集 6 站 80 块。每份仅 1 块 1 网络与基线不同。先生成 7、8、9 个候选，再用每例 3 组合成数据排除 6、7、8 个候选。故意矛盾的观测均暂停归因，对照均未报算式不符。开发者知晓故障类型，三份来自同一基线，不代表陌生工程准确率。没有运行现场 PLC、仿真器或模型。
 - alpha.2 复用已有六站练习快照，诊断过程中未加载参考版本。事后对照，3 条候选与 2 个块内的 3 处人为差异位置吻合。对照版未触发这三条规则。开发时已知故障类型，属于回归验证。另在具备连接信息的快照上追查订单总量来源。没有重新采集、编译或运行模型。

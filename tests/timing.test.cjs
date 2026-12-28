@@ -290,3 +290,169 @@ test("交互序列必须绑定同一目标；不能开启模型或审批", async
   await assert.rejects(main(["run", job, "unused", "--review"]), /只读/);
   await assert.rejects(main(["mimo", job, "unused"]), /只读/);
 });
+
+// Simulated UI cells for parser tests only. Never treat these as hardware evidence.
+const sim = require("../tiaxmz-tgdwjp/scripts/agent-sim.cjs");
+function monitor() {
+  const cells = [];
+  function add(name, address, value) {
+    const i = cells.length / 3 + 1;
+    cells.push(
+      "1 text " +
+        i +
+        ":TagName Description: " +
+        i +
+        ":2 Value: IndentLevel=1;Text=LF_" +
+        name,
+      "2 text " + i + ":Address Description: " + i + ":4 Value: %M" + address,
+      "3 item " + i + ":MonitorValue Description: " + i + ":9 Value: " + value,
+    );
+  }
+  add("Stamp", "D600", 7382);
+  add("Scan", "D604", 5);
+  for (let i = 1; i <= 5; i++) {
+    add("A" + i, "D" + (612 + 8 * i), i >= 4 ? 40 : 25);
+    add("B" + i, "D" + (616 + 8 * i), i >= 2 ? 30 : 25);
+  }
+  add("Enable", "608.1", "TRUE");
+  add("Signal", "608.0", "FALSE");
+  add("Bit_Mut", "608.3", "FALSE");
+  add("Bit_Ref", "608.2", "FALSE");
+  add("Good", "D660", 5);
+  add("Total", "D664", 10);
+  add("Value_Ref", "D668", 40);
+  add("Value_Mut", "D672", 30);
+  const { rows } = sim.sample("unrelated text\n" + cells.join("\r\n"));
+  return {
+    source: "tia-v18-monitor",
+    transport: "PLCSIM Softbus",
+    instance: "lab",
+    plc: "Station",
+    stopped: true,
+    samples: [0, 1].map((i) => ({
+      time: new Date(1000 + i).toISOString(),
+      rows: [...rows],
+    })),
+  };
+}
+const profile = {
+  profile: "LF_Proof/v1",
+  instance: "lab",
+  stamp: 7382,
+  plc: "Station",
+};
+function dual(t) {
+  const model = (kind) => {
+    const text = net(
+      rung(
+        edge(kind),
+        'Contact( "Run" )',
+        '{\n S7_Expression := "IN1 / IN2 * IN3"\n}',
+        'Calculate(\n in1 := "Good",\n in2 := "Total",\n in3 := 100.0,\n out => "Speed"\n)',
+      ),
+    );
+    const { snapshot } = fixture(t, text);
+    return {
+      snapshot,
+      index: sha(fs.readFileSync(path.join(snapshot, "index.json"))),
+    };
+  };
+  return {
+    ...profile,
+    term: "Speed",
+    numerator: "Good",
+    denominator: "Total",
+    signal: "Sensor",
+    memory: "Latch",
+    enable: "Run",
+    inactive: [],
+    block: "OB1",
+    network: 1,
+    normal: model("N"),
+    fault: model("P"),
+  };
+}
+test("LF_Proof 双读按变量名及地址解析，拒绝混站、重复、缺项、过期和不稳定值", () => {
+  const cap = monitor();
+  cap.samples[1].rows.reverse();
+  assert.equal(sim.readPair(profile, cap).B2, 30);
+  for (const change of [
+    (c) => (c.source = "synthetic"),
+    (c) => (c.transport = "TCP/IP"),
+    (c) => (c.plc = "Other"),
+    (c) => (c.stopped = false),
+    (c) => (c.instance = "old"),
+    (c) => c.samples.pop(),
+    (c) => c.samples.reverse(),
+    (c) => c.samples[0].rows.pop(),
+    (c) => c.samples[0].rows.push(c.samples[0].rows[0]),
+    (c) => (c.samples[0].rows[1] += "0"),
+    (c) => (c.samples[0].rows[2] += "0"),
+    (c) => (c.samples[0].rows[8] += "NaN"),
+    (c) => c.samples.forEach((x) => (x.rows[2] += "0")),
+    (c) => c.samples.forEach((x) => (x.rows[5] += "0")),
+    (c) => c.samples.forEach((x) => (x.rows[59] += "1")),
+    (c) =>
+      c.samples.forEach(
+        (x) => (x.rows[38] = x.rows[38].replace("TRUE", "FALSE")),
+      ),
+  ]) {
+    const v = monitor();
+    change(v);
+    assert.throws(() => sim.readPair(profile, v));
+  }
+});
+test("LF_Proof 对照两份快照，错误末值和无分歧不能通过", (t) => {
+  const plan = dual(t);
+  const out = sim.verify(plan, monitor());
+  assert.equal(out.state, "matched");
+  assert.equal(out.firstDifference, 2);
+  assert.equal(out.normal.diagnoses[0].timing.status, "no_mismatch");
+  assert.equal(out.fault.diagnoses[0].timing.candidate.kind, "edge");
+  assert.ok(!out.proposal && !out.fault.proposal && out.normal.localOnly);
+  for (const i of [8, 17, 20]) {
+    const cap = monitor();
+    for (const s of cap.samples) s.rows[i] = s.rows[i].replace(/\d+$/, "25.5");
+    assert.equal(sim.verify(plan, cap).state, "conflict");
+  }
+  const flat = monitor();
+  for (const s of flat.samples) {
+    for (const i of [11, 17, 23, 29, 35, 59])
+      s.rows[i] = s.rows[i].replace(/\d+$/, s.rows[i - 3].split(" ").pop());
+  }
+  assert.equal(sim.verify(plan, flat).state, "conflict");
+  assert.throws(
+    () => sim.verify({ ...plan, normal: plan.fault }, monitor()),
+    /触发沿/,
+  );
+  assert.throws(
+    () =>
+      sim.verify(
+        { ...plan, normal: { ...plan.normal, index: "x" } },
+        monitor(),
+      ),
+    /摘要/,
+  );
+});
+test("verify-sim 保存输入摘要，不覆盖结果，不接受审批参数", async (t) => {
+  const plan = dual(t),
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "lf-monitor-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const p = path.join(root, "plan.json"),
+    c = path.join(root, "capture.json"),
+    dir = path.join(root, "out");
+  fs.writeFileSync(p, JSON.stringify(plan));
+  fs.writeFileSync(c, JSON.stringify(monitor()));
+  const out = sim.verifyFiles(p, c, dir);
+  assert.equal(
+    JSON.parse(fs.readFileSync(out.report)).captureHash,
+    sha(fs.readFileSync(c)),
+  );
+  assert.throws(() => sim.verifyFiles(p, c, dir), /全新目录/);
+  assert.throws(
+    () => sim.verifyFiles(p, c, path.join(plan.normal.snapshot, "out")),
+    /快照外/,
+  );
+  await assert.rejects(main(["verify-sim", p, c, "--review"]), /verify-sim/);
+  await assert.rejects(main(["verify-sim", p, c, dir, "--review"]), /参数过多/);
+});

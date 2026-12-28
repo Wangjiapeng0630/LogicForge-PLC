@@ -4,7 +4,9 @@
 
 **[Agent v3.0.0-alpha.1 预发布](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/tag/v3.0.0-alpha.1)** · [内核手册与实测范围](docs/AGENT-V3.md) · [稳定桌面版 v2.1](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/tag/v2.1)
 
-开发分支 **v3.0.0-alpha.4** 新增[时序和状态诊断](docs/AGENT-V3.md#时序和状态诊断)。从连续扫描中核对触发沿、同一扫描内写入覆盖和定时器复位。仅限受支持的 LAD 网络，需单独提供扫描记录或合成序列。
+开发分支 **v3.0.0-alpha.5** 新增 [V18 仿真记录复核](docs/AGENT-V3.md#v18-仿真记录复核)。已在本机 PLCSIM V18 用隔离副本验证一次百分比更新沿故障。命令行可对照导出的网络、锁存读数与两份快照，仿真操作由外部宿主完成。
+
+v3.0.0-alpha.4 新增[时序和状态诊断](docs/AGENT-V3.md#时序和状态诊断)。从连续扫描中核对触发沿、同一扫描内写入覆盖和定时器复位。仅限受支持的 LAD 网络，需单独提供扫描记录或合成序列。
 
 v3.0.0-alpha.3 新增[故障假设与反例检验](docs/AGENT-V3.md#用反例区分故障假设)。提供直接输入、观测和业务期望后，可核对每个候选被哪一行数据排除。仅用于离线诊断。
 
