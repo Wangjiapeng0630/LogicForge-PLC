@@ -456,3 +456,173 @@ test("verify-sim 保存输入摘要，不覆盖结果，不接受审批参数", 
   await assert.rejects(main(["verify-sim", p, c, "--review"]), /verify-sim/);
   await assert.rejects(main(["verify-sim", p, c, dir, "--review"]), /参数过多/);
 });
+
+const simPlan = require("../tiaxmz-tgdwjp/scripts/agent-sim-plan.cjs");
+const { openTrial } = require("../tiaxmz-tgdwjp/scripts/agent-sim-host.cjs");
+function simulateTrial(t) {
+  const task = dual(t);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "lf-trial-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, "config.json"),
+    dir = path.join(root, "trial");
+  fs.writeFileSync(file, JSON.stringify(task));
+  const preview = simPlan.prepare(file, dir);
+  const plan = JSON.parse(fs.readFileSync(path.join(dir, "plan.json")));
+  const host = openTrial(dir, ["old"]);
+  const target = {
+    family: "S7-1200",
+    instance: "new",
+    powered: ["new"],
+    plc: task.plc,
+    mode: "STOP",
+    transport: "PLCSIM Softbus",
+  };
+  const cells = monitor().samples[0].rows;
+  for (const [i, x] of [
+    [1, plan.stamp],
+    [6, 25],
+    [9, 25],
+    [11, 80],
+    [17, 8],
+    [19, 80],
+    [20, 40],
+    [8, 40],
+    [10, 40],
+    [12, 40],
+  ]) {
+    const idx = i * 3 - 1;
+    cells[idx] = cells[idx].replace(/\d+$/, String(x));
+  }
+  return { dir, plan, preview, host, target, tree: cells.join("\n") };
+}
+test("v2 入口与预演绑定，激励非法、同值或注入语句一律拒绝", (t) => {
+  const { plan, preview } = simulateTrial(t);
+  assert.equal(preview.source, "synthetic");
+  assert.deepEqual(
+    preview.scans.map((s) => s.normal),
+    [25, 25, 25, 25, 80],
+  );
+  assert.deepEqual(
+    preview.scans.map((s) => s.fault),
+    [25, 25, 40, 40, 40],
+  );
+  assert.match(simPlan.render(plan), /LF_Scan" >= 3/);
+  assert.throws(() => simPlan.render({ ...plan, plc: 'Station"\\' }));
+  for (const p of [
+    { rise: 1 },
+    { fall: 6 },
+    { rise: 4 },
+    { good: [1, 2, 4, 4, 4] },
+    { good: [1, 2, 3, 4, 11] },
+  ])
+    assert.throws(() =>
+      simPlan.render({ ...plan, stimulus: { ...plan.stimulus, ...p } }),
+    );
+});
+test("v2 一次审批只绑定一份计划和一个新实例，禁止错站及重放", async (t) => {
+  const { dir, plan, host, target, tree } = simulateTrial(t);
+  assert.throws(() => host.bind(target));
+  assert.throws(() => openTrial(dir, ["old"]), /EEXIST/);
+  assert.equal(host.approve({ ...host.review, allow: true }), "approved");
+  for (const patch of [
+    { instance: "old", powered: ["old"] },
+    { plc: "Other" },
+    { transport: "TCP/IP" },
+    { family: "S7-1500" },
+    { powered: ["old", "new"] },
+    { mode: "RUN" },
+  ])
+    assert.throws(() => host.register({ ...target, plc: null, ...patch }));
+  host.register({ ...target, plc: null });
+  host.bind(target);
+  assert.throws(() => host.running(target));
+  host.running({ ...target, mode: "RUN" });
+  await host.collect(async () => tree);
+  assert.equal(host.stage, "stop_required");
+  assert.equal(fs.existsSync(path.join(dir, "capture.json")), false);
+  assert.throws(() =>
+    host.stopped({ ...target, instance: "other", powered: ["other"] }),
+  );
+  const result = host.stopped(target);
+  assert.equal(result.state, "matched");
+  assert.equal(result.firstDifference, 3);
+  assert.equal(result.proposal.requiresApproval, true);
+  assert.throws(() => host.stopped(target));
+  const record = JSON.parse(fs.readFileSync(path.join(dir, "capture.json")));
+  assert.throws(() => sim.verify({ ...plan, runId: "other" }, record));
+  assert.throws(() => sim.verify(plan, monitor()));
+});
+test("v2 错误审批、入口变化、采集异常均不可发出匹配报告", async (t) => {
+  const a = simulateTrial(t);
+  assert.equal(a.host.approve({ allow: true, nonce: "wrong" }), "cancelled");
+  assert.throws(() => a.host.approve({ ...a.host.review, allow: true }));
+  const b = simulateTrial(t);
+  fs.appendFileSync(path.join(b.dir, "bench.scl"), "changed");
+  assert.throws(
+    () => b.host.approve({ ...b.host.review, allow: true }),
+    /变化/,
+  );
+  const { host, tree, target, dir } = simulateTrial(t);
+  host.approve({ ...host.review, allow: true });
+  host.register({ ...target, plc: null });
+  host.bind(target);
+  host.running({ ...target, mode: "RUN" });
+  let calls = 0;
+  await assert.rejects(
+    host.collect(async () => (++calls === 1 ? tree : "missing")),
+    /监视表/,
+  );
+  assert.equal(host.stage, "stop_required");
+  assert.throws(() => host.stopped(target), /已停止/);
+  assert.equal(fs.existsSync(path.join(dir, "capture.json")), false);
+});
+
+test("模拟宿主采集失败仍请求目标 STOP，禁止不明状态下给出成功", async (t) => {
+  const {
+    executeTrial,
+  } = require("../tiaxmz-tgdwjp/scripts/agent-sim-host.cjs");
+  const { dir, tree, target } = simulateTrial(t);
+  for (const outcome of ["denied", "lost", "no-stop", "matched"]) {
+    const trial = path.join(path.dirname(dir), outcome);
+    fs.mkdirSync(trial);
+    for (const name of ["plan.json", "bench.scl"])
+      fs.copyFileSync(path.join(dir, name), path.join(trial, name));
+    const events = [];
+    let mode = "STOP";
+    const api = {
+      inventory: async () => ["old"],
+      authorize: async (q) => ({ ...q, allow: outcome !== "denied" }),
+      createNewStopped: async () => ({ ...target, plc: null }),
+      loadStopped: async () => {
+        events.push("load");
+        return target;
+      },
+      run: async (id) => {
+        events.push("run " + id);
+        mode = "RUN";
+      },
+      observe: async () => ({ ...target, mode }),
+      readMonitor: async () => {
+        if (outcome === "lost") throw Error("lost");
+        return tree;
+      },
+      stop: async (id) => {
+        events.push("stop " + id);
+        if (outcome !== "no-stop") mode = "STOP";
+      },
+    };
+    const run = executeTrial(trial, api);
+    if (outcome === "denied") {
+      assert.equal((await run).state, "cancelled");
+      assert.deepEqual(events, []);
+      continue;
+    }
+    if (outcome === "matched") assert.equal((await run).state, "matched");
+    else await assert.rejects(run, outcome === "lost" ? /lost/ : /STOP/);
+    assert.deepEqual(events, ["load", "run new", "stop new"]);
+    assert.equal(
+      fs.existsSync(path.join(trial, "capture.json")),
+      outcome === "matched",
+    );
+  }
+});

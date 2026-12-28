@@ -37,7 +37,7 @@ function Read-LadderExport([string]$File) {
 }
 $job = Get-Content -LiteralPath $Plan -Encoding utf8 -Raw | ConvertFrom-Json
 $src = Read-LadderExport $Original
-if ($job.profile -cne 'LF_Proof/v1' -or $job.block -cne ('FC' + $src.Number) -or
+if ($job.profile -cnotin 'LF_Proof/v1','LF_Proof/v2' -or $job.block -cne ('FC' + $src.Number) -or
     $job.network -isnot [int64] -and $job.network -isnot [int32] -or
     $job.network -lt 1 -or $job.network -gt $src.Units.Count) { throw 'Plan/network mismatch' }
 $base = $src.Units[$job.network - 1].AttributeList.NetworkSource.FlgNet

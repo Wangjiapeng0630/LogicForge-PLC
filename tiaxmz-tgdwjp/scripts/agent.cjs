@@ -363,6 +363,17 @@ async function consult(
 }
 async function main([cmd, file, target, flag, ...rest]) {
   check(!rest.length, "参数过多");
+  if (cmd === "plan-sim") {
+    check(file && target && !flag, "plan-sim <配置.json> <新目录>");
+    console.log(
+      JSON.stringify(
+        require("./agent-sim-plan.cjs").prepare(file, target),
+        null,
+        2,
+      ),
+    );
+    return;
+  }
   if (cmd === "verify-sim") {
     check(
       file && target && flag && !flag.startsWith("--"),
@@ -416,7 +427,7 @@ async function main([cmd, file, target, flag, ...rest]) {
       file &&
       target &&
       (!flag || flag === "--review"),
-    "verify-sim <计划.json> <读数.json> <新结果目录> | consult <快照目录> | trace、diagnose 或 timing <快照目录> <问题> [PLC] | run 或 mimo <任务.json> <新结果目录> [--review] | capture <工程> <新目录> | compile-copy <工程> <新目录> | serve <任务.json>",
+    "plan-sim <配置.json> <新目录> | verify-sim <计划.json> <读数.json> <新结果目录> | consult <快照目录> | trace、diagnose 或 timing <快照目录> <问题> [PLC] | run 或 mimo <任务.json> <新结果目录> [--review] | capture <工程> <新目录> | compile-copy <工程> <新目录> | serve <任务.json>",
   );
   const task = configure(file);
   check(

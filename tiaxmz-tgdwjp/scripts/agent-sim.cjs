@@ -8,6 +8,7 @@ const { requireThat: check, save } = require("./repair-core.cjs");
 const { sha } = require("./fault-map.cjs");
 const { session, local, version } = require("./agent-core.cjs");
 
+const { stimulus, render, fingerprint } = require("./agent-sim-plan.cjs");
 const layout = {
   Stamp: "D600",
   Scan: "D604",
@@ -90,14 +91,31 @@ function parseTable({ rows }) {
 }
 function readPair(plan, capture) {
   const { samples } = capture;
+  const { rows } = stimulus(plan);
+  if (plan.profile === "LF_Proof/v2") {
+    check(
+      typeof plan.runId === "string" &&
+        /^[a-f0-9-]{36}$/.test(plan.runId) &&
+        plan.sourceHash === sha(render(plan)) &&
+        capture.runId === plan.runId &&
+        capture.planId === fingerprint(plan) &&
+        typeof capture.instance === "string" &&
+        capture.instance.trim() &&
+        capture.status === "stopped" &&
+        capture.family === "S7-1200",
+      "计划、实例或运行标记不符",
+    );
+  } else
+    check(
+      capture.instance === plan.instance &&
+        typeof plan.instance === "string" &&
+        plan.instance.trim(),
+      "实例不符",
+    );
   check(
-    plan.profile === "LF_Proof/v1" &&
-      capture.source === "tia-v18-monitor" &&
+    capture.source === "tia-v18-monitor" &&
       capture.transport === "PLCSIM Softbus" &&
       capture.plc === plan.plc &&
-      capture.instance === plan.instance &&
-      typeof plan.instance === "string" &&
-      plan.instance.trim() &&
       capture.stopped === true,
     "仿真来源、实例、站点或停止声明不符",
   );
@@ -123,7 +141,7 @@ function readPair(plan, capture) {
       !a.Signal &&
       !a.Bit_Ref &&
       !a.Bit_Mut &&
-      a.Good === 5 &&
+      a.Good === rows.at(-1).good &&
       a.Total === 10,
     "测试终态不符",
   );
@@ -131,7 +149,19 @@ function readPair(plan, capture) {
 }
 
 function verify(plan, capture) {
-  const values = readPair(plan, capture);
+  return evaluate(plan, readPair(plan, capture), "recorded");
+}
+function predict(plan) {
+  const { rows, fall, rise } = stimulus(plan);
+  const values = {};
+  for (const r of rows) {
+    values["A" + r.scan] = r.scan < fall ? 25 : rows[fall - 1].good * 10;
+    values["B" + r.scan] = r.scan < rise ? 25 : rows[rise - 1].good * 10;
+  }
+  return evaluate(plan, values, "synthetic");
+}
+function evaluate(plan, values, source) {
+  const { rows, rise, fall } = stimulus(plan);
   const {
     plc,
     term,
@@ -161,18 +191,15 @@ function verify(plan, capture) {
       plc.trim(),
     "变量绑定重复或缺失",
   );
-  const scans = [2, 3, 4, 4, 5].map((good, i) => ({
-    scan: i + 1,
-    signal: i === 1 || i === 2,
-    good,
-    total: 10,
+  const scans = rows.map((row, i) => ({
+    ...row,
     normal: values["A" + (i + 1)],
     fault: values["B" + (i + 1)],
   }));
   const first = scans.find((x) => x.normal !== x.fault);
   const run = (key, observed) => {
     const sequence = {
-      source: "recorded",
+      source,
       initial: { value: 25, memory: { [memory]: false } },
       rows: scans.map((x) => ({
         // No elapsed-time measurements. Reject timer paths below.
@@ -237,15 +264,15 @@ function verify(plan, capture) {
         r.writes.every((w) => w.id === block && w.n === network),
     );
   const failures = [];
-  if (a.status !== "no_mismatch" || !singleWrite(a, 4))
-    failures.push(a.question || "正常路径未仅在第 4 扫描更新");
+  if (a.status !== "no_mismatch" || !singleWrite(a, fall))
+    failures.push(a.question || "正常路径未仅在计划下降沿扫描更新");
   if (
     b.status !== "supported" ||
     b.candidate?.kind !== "edge" ||
-    !singleWrite(b, 2)
+    !singleWrite(b, rise)
   )
     failures.push(b.question || "故障路径不支持单一沿反转");
-  if (first?.scan !== 2) failures.push("未在第 2 扫描首次分歧");
+  if (first?.scan !== rise) failures.push("未在计划上升沿扫描首次分歧");
   // Independent percentage oracle. Neither branch may supply the expected
   // values for this check, even if both snapshots contain the same bug.
   let previous = false,
@@ -262,6 +289,22 @@ function verify(plan, capture) {
   }
   return {
     version,
+    source,
+    proposal:
+      plan.profile !== "LF_Proof/v2" || failures.length
+        ? undefined
+        : {
+            level: "L1",
+            plc,
+            block,
+            network,
+            signal,
+            memory,
+            from: "PContact",
+            to: "NContact",
+            requiresApproval: true,
+            reason: "沿反转可解释所列扫描。需确认业务采样时点，不自动改写。",
+          },
     state: failures.length ? "conflict" : "matched",
     plc,
     term,
@@ -274,7 +317,9 @@ function verify(plan, capture) {
     normal,
     fault,
     limits:
-      "离线比对。仅 A/B 末值来自锁存表，激励由 LF_Proof/v1 约定还原。未测扫描间隔。仿真实例、停止状态及块映射由采集方声明，文件不能证明来源。无执行授权。",
+      source === "synthetic"
+        ? "预演全部使用合成值，无实测证据。"
+        : "离线比对。仅 A/B 末值来自锁存表，激励由试验计划约定还原。未测扫描间隔。仿真实例、停止状态及块映射由采集方声明，文件不能证明来源。无执行授权。",
   };
 }
 
@@ -300,7 +345,15 @@ function verifyFiles(file, record, output) {
   );
   const report = path.join(dir, "report.json");
   const { samples, source, transport, instance, plc, stopped } = capture;
-  const context = { source, transport, instance, plc, stopped };
+  const context = {
+    source,
+    transport,
+    instance,
+    plc,
+    stopped,
+    runId: capture.runId,
+    planId: capture.planId,
+  };
   save(report, {
     ...out,
     planHash,
@@ -321,4 +374,4 @@ function verifyFiles(file, record, output) {
     report,
   };
 }
-module.exports = { sample, parseTable, readPair, verify, verifyFiles };
+module.exports = { sample, parseTable, readPair, verify, verifyFiles, predict };

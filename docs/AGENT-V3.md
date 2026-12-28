@@ -1,4 +1,4 @@
-# LogicForge·序匠 | Agent 内核 v3.0.0-alpha.5 开发版
+# LogicForge·序匠 | Agent 内核 v3.0.0-alpha.6 开发版
 
 > AI 可以提出方案，但工程师保留决定权；自动化可以提高效率，但责任不能被自动化。
 
@@ -42,6 +42,37 @@ node $agent diagnose 'D:\Review\snapshot' '合格率显示 8%，复位后是 1%'
 - 缺少输入、循环依赖、无法区分多处写入或分母为零时不输出该样本数值。跨站来源不代入样本。推算未模拟 PLC 类型、溢出、扫描周期、脉冲、定时器或画面缩放。零条线索不代表程序正确。
 - 此模式禁止 reference、模型、提案和审批执行。observed 只表示发现静态线索，needs_input 表示需补充信息，stopped 表示本轮中止。
 
+## V18 仿真试验计划
+
+alpha.6 在原有百分比更新沿实验上增加 LF_Proof/v2。可改变脉冲和计数，仍只适用于同一种五扫描单脉冲实验。正常与故障模型来自两个已完成的 LAD 快照。对照模型分别要求同一网络的下降沿和上升沿。运行前先核对模型绑定及业务约定。已知目标的试验不能衡量盲诊准确率。
+
+### 第一步 生成预演与独立的 OB1 测试入口
+
+用下一节的 JSON 为模板填写变量与两份快照，删除 instance、stamp 和 profile。可附加 `"stimulus":{"rise":3,"fall":5,"good":[1,2,4,6,8]}`，省略时用这组默认值。rise 和 fall 从 1 开始，至少保留一次高电平，两个沿的计数须不同。固定初值 25、分母 10、使能为真。所有快照路径相对于配置文件。
+
+```powershell
+node tiaxmz-tgdwjp/scripts/agent.cjs plan-sim ./config.json ./trial
+```
+
+便携包路径去掉 tiaxmz-tgdwjp/。输出目录须全新并在快照外。plan.json 固定快照路径、索引摘要、试验编号、随机完成标记、刺激和入口源码摘要。preview.json 仅为合成预演。bench.scl 只生成隔离副本测试用的 OB1，假定原入口名为“站点名 Main”。不自动导入。禁止用它替换生产入口，禁止连接任何实体控制器。确认测试地址无冲突、非保持区和初态符合试验要求。需另行准备本节下方的测试表及独立 FC91、FC92，核对未调用其他控制逻辑。
+
+### 第二步 宿主管理审批与采集
+
+`scripts/agent-sim-host.cjs` 暴露 openTrial 和 executeTrial，供受信任本机宿主调用，不注册模型工具。宿主须核对工程副本、具体改动、回读和本机接口，展示试验差异并取得工程师逐次同意。宿主是信任边界，不可由模型生成审批结果。标准版暂未提供独立无人值守的博图驱动。参考[西门子 S7-PLCSIM V18 手册](https://cache.industry.siemens.com/dl/files/755/109814755/att_1120613/v1/PLCSIM_Help_en-US.pdf#page=8)。
+
+- 分步模式用 openTrial(trialDirectory, priorInstanceNames) 取得 review。审批须带对应 planId、nonce 和布尔 allow。每次实验单独建目录，events.jsonl 已存在时拒绝重复打开。运行前清点全部实例。只允许一个新建、唯一通电、内部 Softbus 的 S7-1200。register 核对未组态 STOP，bind 核对装载后站名和 STOP，running 核对 RUN。宿主需从最新实际界面获取四次状态，无法区分目标时停止。
+- collect 接收一个返回监视表辅助功能文本的异步函数，读取两次，每次上限 15 秒。核对全部 20 个变量、完成标记、末值、双读一致性。失败也须停止同一实例。stopped 再检查相同实例的 STOP，才保存完整 capture.json 及诊断。事件日志保留阶段和摘要，不含用户凭据。
+- 回调模式 executeTrial(trialDirectory, host) 依次调用 inventory、authorize、createNewStopped、loadStopped、observe、run、readMonitor 和 stop。观察对象为 instance、plc（未组态时 null）、family、transport、mode、powered（通电实例名数组）。宿主须保证创建及装载保持 STOP，只按经核对的新实例 ID 启停，在自己的驱动层实现操作超时和异常清理。运行或采集失败时内核请求 stop 后再 observe，无法确认时必须由工程师检查。回调模式只用模拟适配器做回归。不能保证宿主崩溃、进程挂起或驱动误报时停机。
+
+### 第三步 独立复核
+
+```powershell
+pwsh -NoProfile -File ./tools/verify-sim.ps1 -Plan ./trial/plan.json -Capture ./trial/capture.json -Exports ./exports -Output ./checked
+```
+
+除了下节三个 FC 文件，还需要 `read-站点名 Main.xml`。脚本检查编译回读 OB1 的受限 SCL 语句序列、两份 LAD 网络，并对照双读和独立百分比推算。只支持本次 V18 导出格式，不比较 OB 属性或全工程。成功的 v2 诊断给出 L1 触点建议，由工程师确认正确采样时点。没有直接写入、自动修复或下载入口。不要将预演当成仿真结果，也不要将一次匹配当成安全认证。计划和证据包含工程路径与变量，请仅在本机留存。
+
+
 ## V18 仿真记录复核
 
 alpha.5 只支持一类已知试验，即 LF_Proof/v1 双路径百分比更新沿。Node.js 22+ 负责回放，PowerShell 7 负责 V18 XML 对照。两者都只读已有材料，不打开工程、不启动仿真、不调用模型。实际试验还需单独准备经工程师批准的隔离副本、专门的测试入口和仅使用内部 Softbus 的新 PLCSIM 实例。不要把测试入口用于生产或连接实体设备。
@@ -68,7 +99,7 @@ pwsh -NoProfile -File ./tools/verify-sim.ps1 -Plan ./plan.json -Capture ./captur
 }
 ```
 
-**固定实验约定**。仅用于解释本次试验的内部地址。两条路径初值 25，记忆位均为假，使能为真，分母 10，连续五次扫描中信号为 0、1、1、0、0，分子为 2、3、4、4、5。FC91 在下降沿更新，FC92 在上升沿更新。测试 OB1 逐扫描锁存结果，最后写入完成标记。监视表读取的是锁存结果。中间输入按测试约定还原，dtMs 的 0 仅为占位，拒绝定时器路径。
+**v1 固定实验约定**。仅用于解释本次试验的内部地址。两条路径初值 25，记忆位均为假，使能为真，分母 10，连续五次扫描中信号为 0、1、1、0、0，分子为 2、3、4、4、5。FC91 在下降沿更新，FC92 在上升沿更新。测试 OB1 逐扫描锁存结果，最后写入完成标记。监视表读取的是锁存结果。中间输入按测试约定还原，dtMs 的 0 仅为占位，拒绝定时器路径。
 
 | 变量（前缀 LF_） | 本次测试表地址 |
 | --- | --- |
