@@ -1,4 +1,5 @@
 "use strict";
+const { infer, validateProbes } = require("./agent-hypotheses.cjs");
 const { formula, simulate } = require("./agent-math.cjs");
 const { requireThat: check } = require("./repair-core.cjs");
 
@@ -100,6 +101,10 @@ function diagnose(s, task) {
   if (matches.length > 1 && matches.some((m) => m.term !== matches[0].term))
     return ask("发现多个目标，请明确要诊断的变量和站点。", matches);
   const samples = task.samples ?? [];
+  if (task.probes !== undefined) {
+    validateProbes(task.probes);
+    check(!samples.length, "请分开使用整条路径样本和单指令样本");
+  }
   check(
     Array.isArray(samples) && samples.length <= 32,
     "每轮最多提供 32 组样本",
@@ -143,6 +148,18 @@ function diagnose(s, task) {
       term,
       address,
       findings,
+      verification:
+        matches.length === 1 && !samples.length
+          ? infer(
+              s,
+              traces[0],
+              task.probes,
+              omitted ||
+                origins.length ||
+                links.length ||
+                warnings.some((w) => /未确认|截断|不完整/.test(w)),
+            )
+          : undefined,
       sources,
       origins,
       links,
@@ -176,6 +193,14 @@ function diagnose(s, task) {
       matches,
       diagnoses,
     );
+  if (task.probes) {
+    const proof = d.verification;
+    if (proof?.status === "supported")
+      return s.report("observed", { diagnoses });
+    return ask(proof?.question || "需核实指令和输入。", [], diagnoses);
+  }
+  if (!d.findings.length && d.verification?.question)
+    return ask(d.verification.question, [], diagnoses);
   if (!d.findings.length)
     return ask(
       "当前规则未定位可疑算式。请补充触发条件、观测值及预期值，不能据此判定正常。",

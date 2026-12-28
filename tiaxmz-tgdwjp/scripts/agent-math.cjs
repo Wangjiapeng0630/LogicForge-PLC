@@ -149,4 +149,4 @@ function simulate(edges, sample) {
     return { unknown: e.message };
   }
 }
-module.exports = { formula, simulate };
+module.exports = { formula, simulate, calculate };

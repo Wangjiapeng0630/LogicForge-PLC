@@ -104,7 +104,7 @@ function formatReport(out) {
         (d.address || "") +
         " · " +
         d.findings.length +
-        " 条待核线索",
+        " 条规则提示",
     );
     for (const f of d.findings)
       lines.push(
@@ -126,6 +126,78 @@ function formatReport(out) {
           f.evidence.join(",") +
           "]",
       );
+    const v = d.verification;
+    if (v?.hypotheses) {
+      const pending = v.status === "untested";
+      lines.push(
+        "  " +
+          v.id +
+          " N" +
+          v.n +
+          " · " +
+          (pending
+            ? "待检验假设"
+            : v.source === "synthetic"
+              ? "合成样本检验"
+              : "用户提供的记录") +
+          "  [证据 " +
+          v.evidence.join(",") +
+          "]",
+        "  " + v.scope,
+      );
+      for (const h of v.hypotheses) {
+        const x = h.counterexample;
+        lines.push(
+          "  " +
+            ({
+              excluded: "排除",
+              unknown: "缺证",
+              consistent: "符合",
+              insufficient: "样本不足",
+            }[h.status] || "待验") +
+            "  " +
+            h.description +
+            (x
+              ? " · 反例 #" +
+                x.row +
+                " 推算 " +
+                x.value +
+                "，期望 " +
+                x.expected
+              : ""),
+        );
+      }
+      if (v.status === "supported")
+        lines.push(
+          "  在已检验的单项假设中，仅此项符合全部样本  " + v.candidate,
+        );
+      if (v.otherWrites.length)
+        lines.push(
+          "  另有写入  " +
+            v.otherWrites.map((x) => x.id + " N" + x.n).join("、") +
+            "，需另查触发顺序。",
+        );
+    }
+    if (v?.nextTest?.predictions)
+      lines.push(
+        "  仅供纸面区分，请勿写入设备。假设 " +
+          v.nextTest.key +
+          " = " +
+          v.nextTest.inputs[v.nextTest.key] +
+          "，其他输入不变",
+        ...v.nextTest.predictions.map(
+          (p) => "    " + p.description + " → " + p.value,
+        ),
+      );
+    if (v?.baseline)
+      for (const row of v.baseline)
+        if (!row.consistent)
+          lines.push(
+            "  观测冲突 #" +
+              row.row +
+              " " +
+              (row.unknown || "推算 " + row.value + "，观测 " + row.observed),
+          );
     for (const e of d.sources)
       lines.push(
         "  " +
@@ -193,10 +265,11 @@ async function consult(
       ) + "\n",
     );
   let previous,
+    probes,
     events = [];
   const prompt = () => output.write("序匠 > ");
   show(
-    "本机只读诊断 · 请输入含变量名或地址的故障描述。可输入 选择 1、证据 5 或 退出。",
+    "本机只读诊断 · 请输入含变量名或地址的故障描述。可输入 选择 1、证据 5、合成样本 JSON、记录样本 JSON 或 退出。",
   );
   try {
     prompt();
@@ -232,16 +305,35 @@ async function consult(
             term: selected.term,
           });
         }
+        const probe = text.match(/^(合成|记录)样本\s+(.+)$/);
+        if (probe) {
+          const d = previous?.diagnoses?.length === 1 && previous.diagnoses[0];
+          check(d?.verification?.inputs, "请先定位唯一的算术写入。");
+          const source = probe[1] === "合成" ? "synthetic" : "recorded";
+          check(
+            !probes || probes.source === source,
+            "不能混合不同来源，请重新输入故障描述。",
+          );
+          const rows = [...(probes?.rows || []), JSON.parse(probe[2])];
+          require("./agent-hypotheses.cjs").validateProbes({ source, rows });
+          Object.assign(task, {
+            plc: d.plc,
+            goal: previous.goal,
+            term: d.term,
+            probes: { source, rows },
+          });
+        }
         const lastIndex = previous?.index;
         previous = undefined;
         events = [];
         const current = [];
         const s = session(task, { onEvent: (e) => current.push(e) });
-        if (choice)
+        if (choice || probe)
           check(lastIndex === s.identity.index, "快照已变，请重新输入问题。");
         const out = local(s, task);
         events = current;
         previous = out;
+        probes = task.probes;
         show(formatReport(out));
       } catch (e) {
         show("诊断未完成 · " + e.message);
