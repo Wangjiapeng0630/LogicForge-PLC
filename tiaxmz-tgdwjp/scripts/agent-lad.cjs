@@ -6,7 +6,10 @@ const { formula } = require("./agent-math.cjs");
 const rail = "wire#powerrail";
 const wire = /^wire#w\d+$/;
 const symbol = (value) => {
-  check(/^"[^"]+"(?:\.[\p{L}\p{N}_]+)*$/u.test(value), "无法识别符号 " + value);
+  check(
+    /^"[^"]+"(?:(?:\.[\p{L}\p{N}_]+)*|\."[^".\r\n]+")$/u.test(value),
+    "无法识别符号 " + value,
+  );
   return value.replaceAll('"', "");
 };
 function ms(value) {

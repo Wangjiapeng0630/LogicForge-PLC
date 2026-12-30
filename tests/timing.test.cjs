@@ -663,3 +663,111 @@ test("模拟宿主采集失败仍请求目标 STOP，禁止不明状态下给出
     );
   }
 });
+
+const { design } = require("../tiaxmz-tgdwjp/scripts/agent-test-design.cjs");
+function designReport(t, snapshot, candidate, station) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lf-design-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const out = path.join(dir, "results");
+  const summary = design(snapshot, out, { candidate, station });
+  assert.equal(summary.dir, fs.realpathSync.native(out));
+  const data = JSON.parse(fs.readFileSync(path.join(out, "report.json")));
+  assert.deepEqual(data.counts, summary.counts);
+  return data;
+}
+const sumNet = (op = "Add", rhs = '"Bin"."Blue"') =>
+  net(
+    rung(
+      op + '(\n in1 := "Bin"."Red",\n in2 := ' + rhs + ',\n out => "Speed"\n)',
+    ),
+  );
+test("offline test generation uses the slice, keeps synthetic traces separate from observations", (t) => {
+  const { snapshot } = fixture(t, sumNet());
+  const r = designReport(t, snapshot, undefined, "Station");
+  assert.equal(r.level, "L0");
+  assert.deepEqual(r.counts, { designed: 1 });
+  const item = r.results[0],
+    c = item.cases[0];
+  assert.equal(item.hypotheses[0].kind, "change_operator");
+  const x = c.stimulus.rows[0].inputs;
+  assert.equal(c.stimulus.source, "synthetic");
+  assert.equal(c.base[0].value, x["Bin.Red"] + x["Bin.Blue"]);
+  assert.equal(
+    c.contrasts[0].alternative[0].value,
+    x["Bin.Red"] - x["Bin.Blue"],
+  );
+  assert.ok(!("observed" in c.base[0]));
+  assert.ok(
+    item.evidence.base.some(
+      (e) => e.name === "network" && e.hash.length === 64,
+    ),
+  );
+  assert.deepEqual(designReport(t, snapshot, undefined, "Station"), r);
+});
+test("paired snapshots compare shared stimuli, preserve input identity and locate changes", (t) => {
+  const a = fixture(t, sumNet()).snapshot;
+  const b = fixture(t, sumNet("Add", '"Bin"."Red"')).snapshot;
+  const same = designReport(t, a, a);
+  assert.deepEqual(same.counts, { no_difference_in_window: 1 });
+  const diff = designReport(t, a, b).results[0];
+  assert.equal(diff.status, "different");
+  assert.equal(diff.changes[0].location, "OB1 N1 #1");
+  assert.equal(diff.changes[0].field, "tree");
+  const w = diff.hypotheses[0].witness;
+  const x = diff.cases[w.case - 1].stimulus.rows[w.scan - 1].inputs;
+  assert.equal(w.alternative, 2 * x["Bin.Red"]);
+  assert.notEqual(w.base, w.alternative);
+  assert.equal(fs.readFileSync(path.join(a, "Main.s7dcl"), "utf8"), sumNet());
+});
+test("design explores edge flips, simultaneous overwrite and independent enable bits", (t) => {
+  const a = fixture(t, press + clear).snapshot;
+  const b = fixture(t, press + clear.replace("Clear", "Override")).snapshot;
+  const item = designReport(t, a).results[0];
+  assert.deepEqual(
+    item.hypotheses.filter((h) => h.witness).map((h) => h.kind),
+    ["flip_edge", "mask_late_write"],
+  );
+  assert.ok(
+    item.cases.some((c) => c.base.some((row) => row.writes.length === 2)),
+  );
+  const r = designReport(t, a, b).results[0];
+  assert.equal(r.status, "different");
+  assert.equal(r.changes[0].field, "gate");
+  assert.match(r.changes[0].location, /N2/);
+});
+test("unsupported slices, unreachable writers, unmatched targets and failed arithmetic never pass as comparable", (t) => {
+  const a = fixture(
+    t,
+    net(rung('Contact( "Clear" )', 'I_Contact( "Clear" )', move("2"))),
+  ).snapshot;
+  const b = fixture(t, sumNet("Div", "0")).snapshot;
+  const c = fixture(t, net(rung(move("1", "Other")))).snapshot;
+  const d = fixture(t, net(rung("Mystery()", move("1")))).snapshot;
+  assert.equal(designReport(t, a, a).results[0].status, "not_exercised");
+  assert.ok(designReport(t, b, b).results[0].blocked);
+  assert.deepEqual(designReport(t, a, c).counts, { missing: 2 });
+  assert.equal(designReport(t, d).results[0].status, "unsupported");
+});
+test("test designer rejects path reuse, source drift, unknown stations and execution switches", async (t) => {
+  const a = fixture(t, press).snapshot;
+  const b = fixture(t, clear).snapshot;
+  assert.throws(
+    () => design(a, path.join(b, "result"), { candidate: b }),
+    /快照外/,
+  );
+  assert.throws(() => design(a, b), /全新/);
+  assert.throws(() => design(a, b, { station: "Missing" }), /站点/);
+  await assert.rejects(
+    main(["design-tests", a, b, "--review"]),
+    /design-tests/,
+  );
+  await assert.rejects(
+    main(["compare-tests", a, b, "--review"]),
+    /compare-tests/,
+  );
+  fs.appendFileSync(path.join(a, "Main.s7dcl"), " ");
+  assert.throws(
+    () => design(b, path.join(a, "result"), { candidate: a }),
+    /不一致/,
+  );
+});

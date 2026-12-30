@@ -363,6 +363,30 @@ async function consult(
 }
 async function main([cmd, file, target, flag, ...rest]) {
   check(!rest.length, "参数过多");
+  if (cmd === "design-tests" || cmd === "compare-tests") {
+    const pair = cmd === "compare-tests";
+    check(
+      file && target && (!pair || flag) && (!flag || !flag.startsWith("--")),
+      pair
+        ? "compare-tests <基线快照> <对照快照> <新目录>"
+        : "design-tests <快照> <新目录> [PLC]",
+    );
+    const result = require("./agent-test-design.cjs").design(
+      file,
+      pair ? flag : target,
+      pair ? { candidate: target } : { station: flag },
+    );
+    console.log(JSON.stringify(result, null, 2));
+    if (
+      !(
+        result.counts.designed ||
+        result.counts.different ||
+        result.counts.no_difference_in_window
+      )
+    )
+      process.exitCode = 1;
+    return;
+  }
   if (cmd === "plan-sim") {
     check(file && target && !flag, "plan-sim <配置.json> <新目录>");
     console.log(
@@ -427,7 +451,7 @@ async function main([cmd, file, target, flag, ...rest]) {
       file &&
       target &&
       (!flag || flag === "--review"),
-    "plan-sim <配置.json> <新目录> | verify-sim <计划.json> <读数.json> <新结果目录> | consult <快照目录> | trace、diagnose 或 timing <快照目录> <问题> [PLC] | run 或 mimo <任务.json> <新结果目录> [--review] | capture <工程> <新目录> | compile-copy <工程> <新目录> | serve <任务.json>",
+    "design-tests <快照> <新目录> [PLC] | compare-tests <基线快照> <对照快照> <新目录> | plan-sim <配置.json> <新目录> | verify-sim <计划.json> <读数.json> <新结果目录> | consult <快照目录> | trace、diagnose 或 timing <快照目录> <问题> [PLC] | run 或 mimo <任务.json> <新结果目录> [--review] | capture <工程> <新目录> | compile-copy <工程> <新目录> | serve <任务.json>",
   );
   const task = configure(file);
   check(

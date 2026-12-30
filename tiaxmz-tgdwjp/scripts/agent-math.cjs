@@ -7,7 +7,7 @@ function operand(p) {
     return { number: Number(p.value) };
   if (
     p.symbol &&
-    /^"[^"]+"(?:\.[\p{L}\p{N}_]+)*$/u.test(p.value) &&
+    /^"[^"]+"(?:(?:\.[\p{L}\p{N}_]+)*|\."[^".\r\n]+")$/u.test(p.value) &&
     p.value.replaceAll('"', "") === p.symbol
   )
     return { symbol: p.symbol };

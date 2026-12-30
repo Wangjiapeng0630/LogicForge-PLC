@@ -4,7 +4,9 @@
 
 **[Agent v3.0.0-alpha.1 预发布](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/tag/v3.0.0-alpha.1)** · [内核手册与实测范围](docs/AGENT-V3.md) · [稳定桌面版 v2.1](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/tag/v2.1)
 
-开发分支 **v3.0.0-alpha.6** 新增 [V18 仿真试验计划](docs/AGENT-V3.md#v18-仿真试验计划)。可预演五次扫描、生成独立测试入口、按新实例核对两次采集和停止状态。博图界面与虚拟 CPU 操作仍需受信任的本机宿主。
+开发分支 **v3.0.0-alpha.7** 新增 [离线测试设计与双快照对照](docs/AGENT-V3.md#离线测试设计与双快照对照)。从 LAD 网络生成合成输入，定位两份快照首次算出不同结果的扫描，列出无法判断的目标。不调用模型、博图或 PLCSIM。
+
+v3.0.0-alpha.6 新增 [V18 仿真试验计划](docs/AGENT-V3.md#v18-仿真试验计划)。可预演五次扫描、生成独立测试入口、按新实例核对两次采集和停止状态。博图界面与虚拟 CPU 操作仍需受信任的本机宿主。
 
 v3.0.0-alpha.5 新增 [V18 仿真记录复核](docs/AGENT-V3.md#v18-仿真记录复核)。已在本机 PLCSIM V18 用隔离副本验证一次百分比更新沿故障。命令行可对照导出的网络、锁存读数与两份快照，仿真操作由外部宿主完成。
 
