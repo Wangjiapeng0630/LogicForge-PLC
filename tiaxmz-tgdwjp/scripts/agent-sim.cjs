@@ -27,6 +27,19 @@ for (let i = 1; i <= 5; i++) {
 }
 const cell =
   /\s(\d+):(TagName|Address|MonitorValue) Description: (\d+):(\d+)(?: Value: (.*))?$/;
+const dintTags = new Set(["Stamp", "Scan", "Good", "Total"]);
+function parseDInt(text, name) {
+  // V18 may group decimal DInt digits with underscores in the monitor UI.
+  // Validate the display format first and keep the original evidence untouched.
+  check(
+    typeof text === "string" &&
+      /^-?(?:\d{1,10}|[1-9]\d{0,2}(?:_\d{3}){1,3})$/.test(text),
+    "DInt 格式错误 " + name,
+  );
+  const value = Number(text.replaceAll("_", ""));
+  check(value >= -2147483648 && value <= 2147483647, "DInt 超出范围 " + name);
+  return value;
+}
 function sample(tree) {
   return {
     time: new Date().toISOString(),
@@ -76,6 +89,8 @@ function parseTable({ rows }) {
     if (layout[name].includes(".")) {
       check(v === "TRUE" || v === "FALSE", "布尔值不可读 " + name);
       values[name] = v === "TRUE";
+    } else if (dintTags.has(name)) {
+      values[name] = parseDInt(v, name);
     } else {
       check(
         typeof v === "string" &&

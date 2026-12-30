@@ -341,6 +341,43 @@ const profile = {
   stamp: 7382,
   plc: "Station",
 };
+test("V18 监视表支持 DInt 千位分组，双读比对不改原始记录", () => {
+  const cap = monitor();
+  for (const [i, sample] of cap.samples.entries()) {
+    sample.rows[2] = sample.rows[2].replace(
+      /7382$/,
+      i ? "1234567890" : "1_234_567_890",
+    );
+  }
+  const original = structuredClone(cap);
+  const plan = { ...profile, stamp: 1234567890 };
+  assert.equal(sim.readPair(plan, cap).Stamp, plan.stamp);
+  assert.deepEqual(cap, original);
+  cap.samples[1].rows[2] += "0";
+  assert.throws(() => sim.readPair(plan, cap));
+});
+test("监视表拒绝 DInt 错分组、越界、指数、小数及 REAL 混用分隔符", () => {
+  for (const text of [
+    "_123",
+    "1_23",
+    "1_234_",
+    "12__345",
+    "0_000",
+    "2_147_483_648",
+    "-2_147_483_649",
+    "1.0",
+    "1e3",
+    "1 000",
+    "1,000",
+  ]) {
+    const sample = monitor().samples[0];
+    sample.rows[2] = sample.rows[2].replace(/7382$/, text);
+    assert.throws(() => sim.parseTable(sample), /DInt/);
+  }
+  const sample = monitor().samples[0];
+  sample.rows[8] = sample.rows[8].replace(/25$/, "1_000");
+  assert.throws(() => sim.parseTable(sample), /数值不可读/);
+});
 function dual(t) {
   const model = (kind) => {
     const text = net(
