@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>LogicForge</AssemblyName>
     <Version>2.2.0</Version>
+    <InformationalVersion>2.2.0-preview.1</InformationalVersion>
     <AssemblyTitle>LogicForge·序匠</AssemblyTitle>
     <Product>LogicForge·序匠</Product>
     <ApplicationIcon>Desk.ico</ApplicationIcon>

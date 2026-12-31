@@ -53,6 +53,25 @@ static class DesktopChecks
 
         Layout(1200, 805);
         Check(Get<Border>("Landing").Visibility == Visibility.Visible, "Empty project");
+        Get<TextBox>("Prompt").Text = "保留首页草稿";
+        Emit(new
+        {
+            type = "project", sample = true, readOnly = true, name = "包装产线", gaps = Array.Empty<string>(),
+            plcs = Enumerable.Range(1, 6).Select(i => new { name = "PLC_" + i, device = "示例", blocks = 3, tags = 3 })
+        });
+        Emit(new { type = "idle", loaded = true });
+        Layout(window.MinWidth, window.MinHeight);
+        Check(Get<Button>("LeaveSample").Visibility == Visibility.Visible &&
+            Get<Button>("MemoryButton").Visibility == Visibility.Collapsed &&
+            Get<Button>("Compare").Visibility == Visibility.Collapsed &&
+            Get<StackPanel>("SampleActions").Visibility == Visibility.Visible &&
+            Get<RadioButton>("Lookup").IsChecked == true && !Get<RadioButton>("ReadOnly").IsEnabled &&
+            !Get<RadioButton>("Develop").IsEnabled && !Get<RadioButton>("Repair").IsEnabled, "Sample isolation");
+        Check(Get<TextBox>("Prompt").Text.Length == 0, "Draft leaked into sample");
+        Emit(new { type = "sampleClosed" });
+        Emit(new { type = "idle", loaded = false });
+        Check(Get<TextBox>("Prompt").Text == "保留首页草稿" && stations.Children.Count == 0 &&
+            Get<Button>("LeaveSample").Visibility == Visibility.Collapsed, "Clean sample exit");
         Load(6, false);
         Layout(1200, 805);
         Check(stations.Children.Count == 6 && stations.Columns == 6, "Six stations in one row");

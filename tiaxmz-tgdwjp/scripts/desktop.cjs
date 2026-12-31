@@ -22,7 +22,7 @@ const {
   resolveRecent,
   historyList,
 } = require("./desk-index.cjs");
-let book, pendingStation, measurement, developmentFollowup;
+let sample, book, pendingStation, measurement, developmentFollowup;
 function showMemory() {
   emit("memory", book.view());
 }
@@ -753,6 +753,24 @@ async function handle(m) {
   working = true;
   cancelled = false;
   try {
+    // The sample has no project path, memory, history or access to model operations.
+    if (sample) {
+      if (m.type === "closeSample") {
+        sample = null;
+        emit("sampleClosed");
+      } else if (m.type === "lookup") {
+        emit("answer", localLookup(null, m.text, m.station, true, sample.stations));
+      } else if (m.type !== "new") {
+        emit("error", { text: "离线示例只支持本机追踪，请先退出示例。" });
+      }
+      return;
+    }
+    if (m.type === "sample") {
+      if (project || dir || turn) throw Error("请从未加载工程的首页打开示例。");
+      sample = require("./desk-sample.cjs").packagingLine();
+      emit("project", sample.project);
+      return;
+    }
     if (project?.readOnly && ["ask", "develop"].includes(m.type))
       return emit("error", {
         text: "只读采集仅支持本机追踪。需要 AI 或开发时，请使用切换工程重新提取。",
@@ -822,7 +840,7 @@ async function handle(m) {
     if (!turn && state()?.state === "running") await drain();
     working = false;
     if (closing) shut();
-    else emit("idle", { loaded: !!project });
+    else emit("idle", { loaded: !!project || !!sample });
   }
 }
 const rl = require("node:readline").createInterface({ input: process.stdin });

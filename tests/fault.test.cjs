@@ -468,6 +468,53 @@ test("只读快照重新打开后后台拒绝 AI 和开发，仍可本机查询"
   );
   assert.match(replies.find((e) => e.type === "answer").rows.join(" "), /FC3/);
 });
+test("六站示例复用本机追踪，跨 PUT 追到求和网络且不保存项目", async (t) => {
+  const { config } = fixture(t);
+  const replies = await desktopMessages(config, [
+    { type: "sample" },
+    { type: "lookup", station: "PLC_6", text: "入库数量" },
+    { type: "lookup", station: "PLC_5", text: "入库合计" },
+    { type: "new" },
+    { type: "lookup", station: "PLC_6", text: "剩余任务" },
+    { type: "lookup", text: "GET/PUT" },
+    { type: "lookup", text: "程序块" },
+    { type: "closeSample" },
+  ]);
+  assert(!replies.some((e) => ["error", "memory", "session", "approval"].includes(e.type)));
+  const project = replies.find((e) => e.type === "project");
+  assert(project.sample && project.readOnly && !project.input && !project.home);
+  assert.equal(project.plcs.length, 6);
+  const [received, source, plan, transfers, blocks] = replies.filter((e) => e.type === "answer");
+  assert.match(received.origins[0], /PLC_5 %MW6 入库合计 → PLC_6 %MW20/);
+  assert(received.actions.some((a) => a.plc === "PLC_5" && a.text === "入库合计"));
+  assert.match(source.edges[0].line, /PLC_5 FC1 N1.*入库一线.*入库二线/);
+  assert.equal(plan.edges.length, 2);
+  assert.equal(transfers.rows.length, 5);
+  assert.equal(blocks.rows.length, 18);
+  assert.equal(replies.at(-1).loaded, false);
+  assert(!fs.existsSync(path.join(path.dirname(config.snapshot), ".local")));
+});
+
+test("六站示例拒绝模型、写入、历史及工程切换，退出后恢复正常入口", async (t) => {
+  const { config } = fixture(t);
+  const blocked = ["ask", "develop", "memory", "recent", "compare", "open"];
+  const replies = await desktopMessages(config, [
+    { type: "sample" },
+    ...blocked.map((type) => ({ type, ...config, text: "检查", repair: true })),
+    { type: "new" },
+    { type: "ask", text: "诊断" },
+    { type: "closeSample" },
+    { type: "open", ...config },
+    { type: "sample" },
+    { type: "lookup", text: "Count" },
+  ]);
+  const errors = replies.filter((e) => e.type === "error");
+  assert.equal(errors.filter((e) => e.text.includes("只支持本机追踪")).length, blocked.length + 1);
+  assert.match(errors.at(-1).text, /未加载工程/);
+  assert(!replies.some((e) => ["approval", "session", "recent", "comparison"].includes(e.type)));
+  assert.match(replies.find((e) => e.type === "answer").rows.join(" "), /FC3/);
+});
+
 async function desktopMessages(config, events) {
   const proc = require("node:child_process").spawn(
     process.execPath,

@@ -123,7 +123,7 @@ public partial class MainWindow
         };
         var panel = new DockPanel { Margin = new Thickness(20) };
         var footer = new StackPanel();
-        var result = Body("只读采集服务仅检查本地文件。下方按钮会启动常规 MCP，不打开工程、不调用模型。");
+        var result = Body(sampleMode ? "离线示例不需要博图、MCP 或模型。退出示例后可单独测试常规 MCP。" : "只读采集服务仅检查本地文件。下方按钮会启动常规 MCP，不打开工程、不调用模型。");
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
         var probe = new Button { Content = "测试常规 MCP 连接", Margin = new Thickness(0, 8, 10, 0) };
         var again = new Button { Content = "重新检测", Margin = new Thickness(0, 8, 10, 0) };
@@ -145,13 +145,13 @@ public partial class MainWindow
             foreach (var row in checks)
                 rows.Children.Add(Section(row.Name + "    ·    " + (row.Ready switch { true => "已检测", false => "待检查", null => "未验证" }),
                     row.Detail, row.Ready switch { true => "#E7F5EF", false => "#FFF1E2", null => "#FFFFFF" }));
-            probe.IsEnabled = !busy && checks.Any(c => c.Name == "博图 MCP 配置" && c.Ready == true)
+            probe.IsEnabled = !sampleMode && !busy && checks.Any(c => c.Name == "博图 MCP 配置" && c.Ready == true)
                 && checks.Any(c => c.Name == "Node.js" && c.Ready == true);
             again.IsEnabled = true;
         }
         using var timeout = new CancellationTokenSource();
         dialog.Closed += (_, _) => timeout.Cancel();
-        again.Click += async (_, _) => { again.IsEnabled = probe.IsEnabled = false; await RefreshEnvironment(); result.Text = "本机环境已重新检测，MCP 连接需单独测试。"; Draw(); };
+        again.Click += async (_, _) => { again.IsEnabled = probe.IsEnabled = false; await RefreshEnvironment(); result.Text = sampleMode ? "示例仅检查本机文件，不启动 MCP。" : "本机环境已重新检测，MCP 连接需单独测试。"; Draw(); };
         probe.Click += async (_, _) =>
         {
             again.IsEnabled = probe.IsEnabled = false;

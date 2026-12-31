@@ -2,11 +2,21 @@
 
 > AI 可以提出方案，但工程师保留决定权；自动化可以提高效率，但责任不能被自动化。
 
-**[Agent v3.0.0-alpha.9 预发布](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/tag/v3.0.0-alpha.9)** · [内核手册与实测范围](docs/AGENT-V3.md) · [稳定桌面版 v2.1](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/tag/v2.1)
+**[桌面 v2.2 预览 1](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/tag/v2.2.0-preview.1)** · **[Agent v3.0.0-alpha.9 预发布](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/tag/v3.0.0-alpha.9)** · [内核手册与实测范围](docs/AGENT-V3.md) · [稳定桌面版 v2.1](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/tag/v2.1)
+
+## 在桌面试用六站包装线
+
+[下载 Windows 便携包](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/download/v2.2.0-preview.1/LogicForge-Desktop-v2.2.0-preview.1-Windows.zip) · [校验文件](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/download/v2.2.0-preview.1/SHA256SUMS.txt) · [示例步骤与使用手册](desktop/README.md#六站离线示例)
+
+准备 Windows、.NET 8 Desktop Runtime 和 Node.js 22+，校验并解压后运行 `LogicForge.exe`。在首页点 **体验六站示例 → 追踪入库数量 → PLC_5 · 入库合计**，从看板读数的候选来源查到两条线的求和网络。示例无需博图、MCP、模型账号或工程文件。
+
+![桌面 v2.2 预览 1 的六站示例和三个查询入口](docs/images/desktop-sample.png)
+
+六站示例使用内存中的虚构程序片段，只能本机查询，没有编译或运行记录。退出示例后，可对自己的 V21 工程使用[只读采集与跨站追踪](desktop/README.md#只读采集与跨站追踪)。真实工程需要另行配置博图与 MCP。预览包未签名，请解压到新目录，稳定版安装器仍为 v2.1。
+
+## Agent v3.0.0-alpha.9 命令行
 
 **alpha.9 能追查跨块读写顺序，并识别后续网络清零掩盖的差异。** 在 V18 隔离副本上，虚拟 1214C 的两个计算顺序有 3 次结果不同，另外 2 次分别受计数不变、清零影响。仅验证了这一类隔离路径。[查看五次扫描实测和限制](docs/AGENT-V3.md#v18-副本实测)。
-
-从当前源码运行 `node tiaxmz-tgdwjp/scripts/agent-demo.cjs design-chain` 可用虚构工程离线预演。
 
 下载 [alpha.9 命令行包](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/download/v3.0.0-alpha.9/LogicForge-Agent-v3.0.0-alpha.9.zip) 并解压，使用 Node.js 22+ 运行虚构示例，无需博图、模型账号或联网。
 
@@ -17,14 +27,6 @@ node scripts/agent-demo.cjs design-chain
 从仓库源码运行时使用 `node tiaxmz-tgdwjp/scripts/agent-demo.cjs design-chain`。此命令演示 alpha.9 的跨块调用顺序与清零覆盖。真实试验需要工程师逐次审批，并由受信任的本机宿主操作博图和虚拟 CPU。发布包不含无人值守驱动、工程文件或桌面安装器。
 
 本次也包含[跨站追踪与故障诊断](docs/AGENT-V3.md#没有正常版本时怎么查)、[反例检验](docs/AGENT-V3.md#用反例区分故障假设)、[时序分析](docs/AGENT-V3.md#时序和状态诊断)及[双快照对照](docs/AGENT-V3.md#离线测试设计与双快照对照)。
-
-## 桌面 v2.2 开发预览
-
-从工程概览选中一台 PLC，在「本机追踪」查变量、程序块和网络。拖动站点手柄可以重排卡片，切换到列表后保留顺序和选站。只读采集支持[查交叉引用和跨站通信](desktop/README.md#只读采集与跨站追踪)。[桌面使用手册](desktop/README.md#工程概览)
-
-![v2.2 桌面预览中选中 PLC_2 的工程概览](docs/images/desktop-22.png)
-
-图中使用虚构的六站包装线快照，未附编译记录。设备图仅作示意，站点圆点表示快照中的编译情况。桌面端不连接现场 PLC。
 
 ## 稳定桌面版
 

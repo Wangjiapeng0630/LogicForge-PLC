@@ -36,7 +36,7 @@ public partial class MainWindow
 
     void AdaptLayout()
     {
-        bool narrow = Shell.ActualWidth < 1140;
+        bool narrow = Shell.ActualWidth < 1170;
         VersionText.Visibility = FolderLabel.Visibility = HealthLabel.Visibility = Shortcut.Visibility =
             narrow ? Visibility.Collapsed : Visibility.Visible;
         HealthIcon.Margin = FolderIconPath.Margin = new Thickness(0, 0, narrow ? 0 : 8, 0);
@@ -45,10 +45,10 @@ public partial class MainWindow
         bool compact = Shell.ActualHeight < 786;
         ContentArea.Margin = compact ? new Thickness(28, 9, 28, 10) : new Thickness(28, 18, 28, 16);
         bool inline = compact && (Output.Visibility != Visibility.Visible || Shell.ActualWidth >= 1100);
-        Grid.SetRow(Presets, inline ? 0 : 1);
-        Grid.SetColumn(Presets, inline ? 1 : 0);
-        Grid.SetColumnSpan(Presets, inline ? 1 : 3);
-        Presets.Margin = inline ? new Thickness(18, 0, 0, 0) : new Thickness(0, 14, 0, 0);
+        Grid.SetRow(QuickActions, inline ? 0 : 1);
+        Grid.SetColumn(QuickActions, inline ? 1 : 0);
+        Grid.SetColumnSpan(QuickActions, inline ? 1 : 3);
+        QuickActions.Margin = inline ? new Thickness(18, 0, 0, 0) : new Thickness(0, 14, 0, 0);
         AssistantPanel.Padding = compact ? new Thickness(18, 10, 18, 12) : new Thickness(22, 15, 22, 19);
         AssistantBar.Margin = new Thickness(0, 0, 0, compact ? 9 : 13);
         Composer.Padding = compact ? new Thickness(12, 7, 12, 7) : new Thickness(14, 12, 12, 12);
@@ -91,7 +91,10 @@ public partial class MainWindow
         Thread.Visibility = conversation ? Visibility.Visible : Visibility.Collapsed;
         Welcome.Visibility = conversation ? Visibility.Collapsed : Visibility.Visible;
         BlankChat.Visibility = Feed.Children.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        Presets.Visibility = locked || offlineRead || conversation && Feed.Children.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
+        QuickActions.Visibility = locked || (offlineRead && !sampleMode) || (conversation && Feed.Children.Count > 0)
+            ? Visibility.Collapsed : Visibility.Visible;
+        SampleActions.Visibility = sampleMode ? Visibility.Visible : Visibility.Collapsed;
+        Presets.Visibility = sampleMode || offlineRead ? Visibility.Collapsed : Visibility.Visible;
         foreach (var tab in new[] { OverviewTab, ChatTab })
         {
             bool active = (tab == ChatTab) == conversation;
@@ -234,7 +237,7 @@ public partial class MainWindow
         if (IsLoaded) Motion.Enter(Stations);
     }
 
-    string CompileText(Station s) => offlineRead ? "只读采集 · 未编译" : s.Errors == null || s.Warnings == null ? "编译结果未知" : $"离线编译   {s.Errors} 错误   {s.Warnings} 警告";
+    string CompileText(Station s) => sampleMode ? "虚构示例 · 未编译" : offlineRead ? "只读采集 · 未编译" : s.Errors == null || s.Warnings == null ? "编译结果未知" : $"离线编译   {s.Errors} 错误   {s.Warnings} 警告";
 
     void Inspect(object sender, RoutedEventArgs e)
     {
@@ -378,15 +381,22 @@ public partial class MainWindow
                 string links = Num(ev, "links") is int count ? $"连接 {count} 条" : "连接未核验";
                 BuildDetail.Text = $"引用 {refs} 条  ·  " + links;
             }
-            Presets.Visibility = Visibility.Collapsed;
+            if (!sampleMode) QuickActions.Visibility = Visibility.Collapsed;
         }
         Totals.Text = offlineRead ? "TIA Portal V21    ·    只读快照" : "TIA Portal V21    ·    离线副本";
+        if (sampleMode)
+        {
+            Build.Text = "虚构示例 · 未编译";
+            BuildDetail.Text = "无现场读数";
+            Totals.Text = "本机示例    ·    仅供查询";
+        }
         PlcCount.ShowCount(devices.Length);
         BlockCount.ShowCount(devices.Sum(s => s.Blocks));
         TagCount.ShowCount(devices.Sum(s => s.Tags));
         var gaps = e.GetProperty("gaps").EnumerateArray().Select(g => g.ToString()).ToArray();
         Build.ToolTip = (offlineRead && hasEvidence && Num(ev, "read") is int read && Num(ev, "total") is int total ? $"完整交叉引用 {read}/{total} 个块\n" : "") + string.Join("\n", gaps);
         Status.Text = gaps.Length == 0 ? "已加载离线快照" : "已加载离线快照  ·  " + gaps.Length + " 项覆盖提示，悬停查看";
+        if (sampleMode) Status.Text = "试试「追踪入库数量」，再点 PLC_5 的入库合计";
         Status.ToolTip = BuildBadge.ToolTip = Build.ToolTip;
         DrawStations();
     }

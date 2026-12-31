@@ -1,5 +1,5 @@
 <Window x:Class="LogicForge.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- xmlns:local="clr-namespace:LogicForge" Title="LogicForge·序匠  ·  v2.2" Background="#EBF2FC" Foreground="#17273C" FontFamily="Microsoft YaHei UI" FontSize="14"
+ xmlns:local="clr-namespace:LogicForge" Title="{x:Static local:MainWindow.DesktopTitle}" Background="#EBF2FC" Foreground="#17273C" FontFamily="Microsoft YaHei UI" FontSize="14"
  Width="1200" Height="805" MinWidth="970" MinHeight="660" WindowStartupLocation="CenterScreen" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display" AllowDrop="True" PreviewDrop="DropProject" PreviewDragEnter="PreviewFiles" PreviewDragOver="PreviewFiles" PreviewDragLeave="LeaveFiles">
  <WindowChrome.WindowChrome><WindowChrome CaptionHeight="62" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/></WindowChrome.WindowChrome>
  <Window.Resources><ResourceDictionary Source="Industrial.xaml"/></Window.Resources>
@@ -30,7 +30,7 @@
       <Path Fill="White" Width="22" Height="21" Stretch="Uniform" Data="M1 2 H22 V6 H1 Z M1 10 H5 V14 H1 Z M9 10 H13 V22 H9 Z M17 10 H22 V14 H17 Z"/>
      </Border>
      <TextBlock FontSize="19" VerticalAlignment="Center" FontWeight="Bold" Margin="11,0,8,0">LogicForge · 序匠</TextBlock>
-     <TextBlock x:Name="VersionText" FontFamily="Segoe UI Semibold" Foreground="#6D81A0" FontSize="12" VerticalAlignment="Center">v2.2</TextBlock>
+     <TextBlock x:Name="VersionText" FontFamily="Segoe UI Semibold" Foreground="#6D81A0" FontSize="12" VerticalAlignment="Center">v2.2 预览 1</TextBlock>
     </StackPanel>
     <Border Style="{StaticResource Rail}" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True">
      <Grid>
@@ -50,6 +50,7 @@
        <TextBlock x:Name="HealthLabel" Text="环境检测…"/>
       </StackPanel>
      </Button>
+     <Button x:Name="LeaveSample" Visibility="Collapsed" Click="CloseSample" Style="{StaticResource Secondary}" Margin="8,0,0,0" Padding="12,7" FontSize="13" Content="退出示例"/>
      <Button x:Name="Folder" ToolTip="打开会话文件夹" AutomationProperties.Name="会话文件" IsEnabled="False" Visibility="Collapsed" Click="ShowFolder" Padding="8,7" FontSize="13"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Glyph}" x:Name="FolderIconPath" Data="{StaticResource FolderIcon}" /><TextBlock x:Name="FolderLabel" VerticalAlignment="Center" Text="会话文件"/></StackPanel></Button>
      <Button x:Name="DeepRead" Visibility="Collapsed" Content="只读采集" Click="Pick" Padding="10,7" Margin="6,0,0,0" FontSize="13" Foreground="#1159CA" Background="#E8F2FF" ToolTip="隔离副本 · 读取交叉引用 · 不编译、不调用模型"/>
      <Button x:Name="Select" ToolTip="切换到其他工程，编译隔离副本并提取程序" Visibility="Collapsed" Click="Pick" Padding="12,7" Margin="8,0,0,0" Style="{StaticResource Primary}" FontSize="13">
@@ -132,11 +133,20 @@
          <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Glyph}" Data="{StaticResource ShieldIcon}"/><TextBlock Text="只读采集"/></StackPanel>
         </Button>
        </StackPanel>
-       <Button x:Name="Recent" HorizontalAlignment="Left" Click="PickBaseline" Margin="-7,13,0,0" Padding="6,5" Foreground="#3C608F" FontSize="13" ToolTip="校验后打开本机历史快照">
+       <StackPanel x:Name="LandingLinks" Orientation="Horizontal" Margin="-7,13,0,0">
+        <Button x:Name="LaunchSample" Click="OpenSample" Foreground="{StaticResource Blue}" FontSize="13" Padding="6,5" ToolTip="仅在本机练习跨站追踪，无需博图和模型账号">
+         <StackPanel Orientation="Horizontal">
+          <Path Style="{StaticResource Glyph}" Data="M2,2 L17,12 2,22 Z" Width="12" Height="13" Fill="#DBE9FF"/>
+          <TextBlock Text="体验六站示例"/>
+         </StackPanel>
+        </Button>
+        <Border Style="{StaticResource Divider}" Height="14"/>
+        <Button x:Name="Recent" HorizontalAlignment="Left" Click="PickBaseline" Padding="6,5" Foreground="#3C608F" FontSize="13" ToolTip="校验后打开本机历史快照">
         <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Glyph}" Data="{StaticResource ClockIcon}" Height="14" Width="14"/><TextBlock Text="最近快照"/>
          <Path Data="M0,0 L4,4 0,8" Stroke="#486A94" StrokeThickness="1.4" Margin="9,0,0,0" VerticalAlignment="Center"/>
         </StackPanel>
-       </Button>
+        </Button>
+       </StackPanel>
       </StackPanel>
      </Grid>
     </Border>
@@ -207,11 +217,24 @@
       <TextBlock FontWeight="DemiBold" FontSize="17" VerticalAlignment="Center">序匠助手</TextBlock>
       <TextBlock x:Name="Model" Margin="12,0,0,0" Style="{StaticResource Caption}" FontFamily="Segoe UI" Text="MiMo V2.6 Pro"/>
      </StackPanel>
-     <StackPanel x:Name="Presets" Grid.Row="1" Grid.ColumnSpan="3" Orientation="Horizontal" Margin="0,14,0,0">
+     <Grid x:Name="QuickActions" Grid.Row="1" Grid.ColumnSpan="3" Margin="0,14,0,0">
+      <StackPanel x:Name="SampleActions" Orientation="Horizontal" Visibility="Collapsed">
+       <Button x:Name="TraceInput" Style="{StaticResource Chip}" Click="SampleQuery" ToolTip="追踪 PLC_6 的入库数量，检查来自哪一台 PLC">
+        <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Glyph}" Data="{StaticResource SearchIcon}" Stroke="#1763ED"/><TextBlock Text="追踪入库数量"/></StackPanel>
+       </Button>
+       <Button x:Name="TracePlan" Style="{StaticResource Chip}" Click="SampleQuery" ToolTip="查看 PLC_6 剩余任务的两层计算">
+        <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Glyph}" Data="{StaticResource ChartIcon}" Stroke="#C37D1C"/><TextBlock Text="拆解剩余任务"/></StackPanel>
+       </Button>
+       <Button x:Name="TraceLinks" Style="{StaticResource Chip}" Click="SampleQuery" ToolTip="查看示例中五台 PLC 向看板传送数据的网络">
+        <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Glyph}" Data="{StaticResource GraphIcon}" Stroke="#0C927D"/><TextBlock Text="查看五条通信"/></StackPanel>
+       </Button>
+      </StackPanel>
+      <StackPanel x:Name="Presets" Orientation="Horizontal">
      <Button Style="{StaticResource Chip}" Click="Example" Tag="请梳理各站分工、关键程序块和站间通信，标出还需确认的部分。"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Glyph}" Data="{StaticResource GraphIcon}" Stroke="#1763ED"/><TextBlock VerticalAlignment="Center" Text="梳理站间通信"/></StackPanel></Button>
      <Button Style="{StaticResource Chip}" Click="Example" Tag="请排查生产统计的计算和清零逻辑。实际显示"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Glyph}" Data="{StaticResource ChartIcon}" Stroke="#C37D1C"/><TextBlock VerticalAlignment="Center" Text="排查生产统计"/></StackPanel></Button>
      <Button Style="{StaticResource Chip}" Click="Example" Tag="请追踪以下变量的读写位置、覆盖写入和调用顺序。变量名或地址为"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Glyph}" Data="{StaticResource SearchIcon}" Stroke="#0C927D"/><TextBlock VerticalAlignment="Center" Text="追踪变量读写"/></StackPanel></Button>
-     </StackPanel>
+      </StackPanel>
+     </Grid>
     </Grid>
     <Border x:Name="Composer" Background="#F9FFFFFF" BorderBrush="#CCDCEF" BorderThickness="1" CornerRadius="15" Padding="14,12,12,12">
      <StackPanel>
