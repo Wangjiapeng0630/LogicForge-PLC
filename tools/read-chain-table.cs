@@ -33,8 +33,9 @@ internal static class ChainTableReader
             {
                 int i = r * 12 + c + 1; string n = grid.get_accName(i), v = grid.get_accValue(i), d = grid.get_accDescription(i);
                 string col = c == 2 ? "TagName" : c == 4 ? "Address" : "MonitorValue";
-                Need(n == r + ":" + col && d.Contains(";ColumnID=" + col + ";") && !String.IsNullOrEmpty(v) && !v.Contains("\n") && !v.Contains("\r"), "Missing or mismatched cell " + i);
-                raw.Add(i + "\t" + n + "\t" + v + "\t" + d);
+                Need(n == r + ":" + col && d.Contains(";ColumnID=" + col + ";") && !String.IsNullOrEmpty(v) && !v.Contains("\t") && !v.Contains("\n") && !v.Contains("\r"), "Missing or mismatched cell " + i);
+                // Boolean cells can include a multi-line icon in their description.
+                raw.Add(i + "\t" + n + "\t" + v + "\t" + d.Replace("\\", "\\\\").Replace("\r", "\\r").Replace("\n", "\\n").Replace("\t", "\\t"));
                 lines.Add("MSAA " + i + " " + n + " Description: " + r + ":" + c + " Value: " + v);
             }
         }
