@@ -65,7 +65,7 @@ public partial class MainWindow : Window
             ArgumentList = { script }
         };
         engine.EnableRaisingEvents = true;
-        engine.Exited += (_, _) => Dispatcher.BeginInvoke(() => { if (!exiting) { Ready(false); Send.IsEnabled = DeepRead.IsEnabled = Select.IsEnabled = NewChat.IsEnabled = false; Notice("本地引擎已退出。请检查 Node.js 及软件目录，重新启动应用。", true); } });
+        engine.Exited += (_, _) => Dispatcher.BeginInvoke(() => { if (!exiting) { Ready(false); Browse.IsEnabled = ReadSample.IsEnabled = Recent.IsEnabled = Send.IsEnabled = DeepRead.IsEnabled = Select.IsEnabled = NewChat.IsEnabled = false; Notice("本地引擎已退出。请检查 Node.js 及软件目录，重新启动应用。", true); } });
         engine.OutputDataReceived += (_, args) =>
         {
             if (args.Data is not string line || exiting) return;
@@ -82,7 +82,7 @@ public partial class MainWindow : Window
             var args = Environment.GetCommandLineArgs();
             if (args.Length > 1) OpenProject(args[1], args.Length > 2 ? args[2] : null, args.Length > 3 ? args[3] : null);
         }
-        catch (Exception ex) { Notice("无法启动 Node.js · " + ex.Message, true); Send.IsEnabled = DeepRead.IsEnabled = Select.IsEnabled = false; }
+        catch (Exception ex) { Notice("无法启动 Node.js · " + ex.Message, true); Browse.IsEnabled = ReadSample.IsEnabled = Recent.IsEnabled = Send.IsEnabled = DeepRead.IsEnabled = Select.IsEnabled = false; }
     }
     void Post(object obj)
     {
@@ -92,34 +92,82 @@ public partial class MainWindow : Window
     void Pick(object sender, RoutedEventArgs e)
     {
         var dialog = new OpenFileDialog { Filter = "TIA Portal V21 (*.ap21)|*.ap21", Title = "选择已关闭的离线工程" };
-        if (dialog.ShowDialog(this) == true) OpenProject(dialog.FileName, readOnly: sender == DeepRead);
+        if (dialog.ShowDialog(this) == true) OpenProject(dialog.FileName, readOnly: sender == DeepRead || sender == ReadSample);
     }
+    bool CanOpenFile(DragEventArgs e, out string file)
+    {
+        file = "";
+        if (busy || !Select.IsEnabled || e.Data.GetData(DataFormats.FileDrop) is not string[] { Length: 1 } files)
+            return false;
+        file = files[0];
+        return Path.GetExtension(file).Equals(".ap21", StringComparison.OrdinalIgnoreCase) && File.Exists(file);
+    }
+
+    void PreviewFiles(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        bool valid = CanOpenFile(e, out _);
+        e.Effects = valid ? DragDropEffects.Copy : DragDropEffects.None;
+        DropMessage.Text = valid ? "松开以打开工程并编译副本" : busy ? "当前任务结束后可切换工程" : "请拖入一个 .ap21 工程文件";
+        DropHint.Visibility = Visibility.Visible;
+        e.Handled = true;
+    }
+
+    void LeaveFiles(object sender, DragEventArgs e)
+    {
+        DropHint.Visibility = Visibility.Collapsed;
+    }
+
     void DropProject(object sender, DragEventArgs e)
     {
-        if (!busy && e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length == 1 && Path.GetExtension(files[0]).Equals(".ap21", StringComparison.OrdinalIgnoreCase)) OpenProject(files[0]);
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        DropHint.Visibility = Visibility.Collapsed;
+        e.Handled = true;
+        if (CanOpenFile(e, out string file)) OpenProject(file);
     }
+
     void OpenProject(string input, string? snapshot = null, string? demo = null, string? cachedId = null, bool readOnly = false)
     {
         if (busy) return;
+        if (loaded && Prompt.Text.Length > 0 && MessageBox.Show(this, "切换工程将清空当前草稿，是否继续？", "切换工程", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
         if (loaded) Prompt.Clear();
         offlineRead = false; memory = default;
-        Reset(); loaded = false; Stations.Children.Clear(); Project.Text = Path.GetFileNameWithoutExtension(input); Project.ToolTip = input;
+        Reset(); loaded = false; Project.Text = Path.GetFileNameWithoutExtension(input); Project.ToolTip = input;
         var label = cachedId != null ? "历史快照" : demo switch { "practice" => "故障练习", "baseline" => "正常对照", _ => "" };
         Title = "LogicForge·序匠  ·  v2.2" + (label == "" ? "" : "   /   " + label);
         LabelText.Text = label; LabelPanel.Visibility = label.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        devices = Array.Empty<Station>(); focusStation = ""; DrawStations(); BuildBadge.Visibility = Visibility.Collapsed; BuildDetail.Text = "";
+        devices = Array.Empty<Station>(); ResetRack(); DrawStations(); BuildBadge.Visibility = Visibility.Collapsed; BuildDetail.Text = "";
         Totals.Text = "正在读取…"; Build.Text = ""; Status.ToolTip = null; Folder.IsEnabled = false; StationTitle.Text = "PLC 站点";
-        Heading.Text = "正在核对工程"; Intro.Text = "仅在副本操作，正在读取工程数据。";
+        ShowProjectState(false);
+        Heading.Text = "正在核对工程";
+        Intro.Text = Path.GetFileName(input);
+        OpenActions.Visibility = Recent.Visibility = Visibility.Collapsed;
         SetBusy(false); Post(new { type = "open", input, snapshot, cachedId, readOnly });
     }
+    void ShowProjectState(bool available)
+    {
+        var visibility = available ? Visibility.Visible : Visibility.Collapsed;
+        ProjectSummary.Visibility = StationPanel.Visibility = NewChat.Visibility = MemoryButton.Visibility = visibility;
+        Select.Visibility = DeepRead.Visibility = Folder.Visibility = visibility;
+        Landing.Visibility = available ? Visibility.Collapsed : Visibility.Visible;
+        if (!available)
+        {
+            Heading.Text = "打开博图工程";
+            Intro.Text = "拖入已关闭的 .ap21 工程，在副本中编译和分析。";
+            OpenActions.Visibility = Recent.Visibility = Visibility.Visible;
+        }
+    }
+
     void Ready(bool available)
     {
+        ShowProjectState(available);
+        RestoreOrder.IsEnabled = true;
         Compare.IsEnabled = !locked;
         Compare.Content = available ? "版本对比" : "最近快照";
         if (!available) Compare.ToolTip = "校验工程后重新打开本机历史快照，不重新编译";
         MemoryButton.IsEnabled = available;
         loaded = available; busy = asking = false; DeepRead.IsEnabled = Select.IsEnabled = true;
-        Browse.IsEnabled = true; Catalog.IsEnabled = Transfers.IsEnabled = ReadOnly.IsEnabled = Lookup.IsEnabled = Develop.IsEnabled = Repair.IsEnabled = NewChat.IsEnabled = loaded; Stations.IsEnabled = All.IsEnabled = FocusChip.IsEnabled = Presets.IsEnabled = true;
+        ReadSample.IsEnabled = Recent.IsEnabled = Browse.IsEnabled = true; Catalog.IsEnabled = Transfers.IsEnabled = ReadOnly.IsEnabled = Lookup.IsEnabled = Develop.IsEnabled = Repair.IsEnabled = NewChat.IsEnabled = loaded; Stations.IsEnabled = All.IsEnabled = FocusChip.IsEnabled = Presets.IsEnabled = true;
         if (offlineRead) {
             Lookup.IsChecked = true;
             ReadOnly.IsEnabled = Develop.IsEnabled = Repair.IsEnabled = Presets.IsEnabled = false;
@@ -133,9 +181,9 @@ public partial class MainWindow : Window
     }
     void SetBusy(bool isAsk)
     {
-        Compare.IsEnabled = MemoryButton.IsEnabled = false;
+        RestoreOrder.IsEnabled = Compare.IsEnabled = MemoryButton.IsEnabled = false;
         busy = true; asking = isAsk;
-        Catalog.IsEnabled = Transfers.IsEnabled = Browse.IsEnabled = Stations.IsEnabled = All.IsEnabled = FocusChip.IsEnabled = Presets.IsEnabled = DeepRead.IsEnabled = Select.IsEnabled = NewChat.IsEnabled = ReadOnly.IsEnabled = Lookup.IsEnabled = Develop.IsEnabled = Repair.IsEnabled = false;
+        Catalog.IsEnabled = Transfers.IsEnabled = Recent.IsEnabled = ReadSample.IsEnabled = Browse.IsEnabled = Stations.IsEnabled = All.IsEnabled = FocusChip.IsEnabled = Presets.IsEnabled = DeepRead.IsEnabled = Select.IsEnabled = NewChat.IsEnabled = ReadOnly.IsEnabled = Lookup.IsEnabled = Develop.IsEnabled = Repair.IsEnabled = false;
         Loading.Visibility = Visibility.Visible; Send.Content = isAsk ? "停止" : "处理中…"; Send.IsEnabled = isAsk;
         Status.Text = isAsk ? "正在分析…" : "正在准备…";
     }
@@ -191,7 +239,18 @@ public partial class MainWindow : Window
         ShowView(true); BlankChat.Visibility = Presets.Visibility = Visibility.Collapsed;
         var body = Body(value); var box = new StackPanel();
         box.Children.Add(new TextBlock { Text = title, FontSize = 13, FontWeight = FontWeights.DemiBold, Foreground = ColorOf("#1958BA") }); box.Children.Add(body);
-        Feed.Children.Add(new Border { Background = ColorOf(bg), Padding = new Thickness(18, 14, 18, 14), CornerRadius = new CornerRadius(11), Margin = new Thickness(0, 0, 0, 13), Child = box });
+        bool own = title.StartsWith("我  /", StringComparison.Ordinal);
+        var bubble = new Border
+        {
+            Background = own ? ColorOf("#E4EEFF") : ColorOf(bg),
+            BorderBrush = ColorOf(own ? "#CEDFFE" : "#DFE8F3"), BorderThickness = new Thickness(1),
+            CornerRadius = own ? new CornerRadius(15, 4, 15, 15) : new CornerRadius(4, 15, 15, 15),
+            Margin = own ? new Thickness(90, 0, 0, 13) : new Thickness(0, 0, 18, 13),
+            HorizontalAlignment = own ? HorizontalAlignment.Right : HorizontalAlignment.Stretch,
+            Padding = new Thickness(17, 13, 17, 13), Child = box
+        };
+        Feed.Children.Add(bubble);
+        Motion.Enter(bubble);
         Scroll.ScrollToEnd(); return body;
     }
     void Notice(string text, bool error = false)
@@ -296,7 +355,6 @@ public partial class MainWindow : Window
                         {
                             if (busy) { Status.Text = "请等待本轮结束后再切换"; return; }
                             if (!File.Exists(outputFile)) { Notice("验收副本已移动，请从工程选择器重新打开。", true); return; }
-                            if (Prompt.Text.Length > 0 && MessageBox.Show(this, "切换副本将清空当前草稿，是否继续？", "切换工程", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
                             OpenProject(outputFile);
                         }));
                     }

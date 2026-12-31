@@ -101,7 +101,9 @@ public partial class MainWindow
         try { checks = await Task.Run(InspectLocal); }
         catch (Exception) { checks = new[] { new Dependency("环境检测", false, "未完成检查，请按手册核对本机环境并重新检测。") }; }
         var missing = checks.Count(x => x.Ready == false);
-        Health.Content = missing > 0 ? $"环境检测 · {missing} 项待查" : "环境检测";
+        HealthLabel.Text = missing > 0 ? $"环境检测 · {missing} 项待查" : "环境检测";
+        HealthIcon.Stroke = ColorOf(missing > 0 ? "#995B0C" : "#127563");
+        Health.ToolTip = HealthLabel.Text + " · 查看依赖和修复建议";
         Health.IsEnabled = true;
     }
 

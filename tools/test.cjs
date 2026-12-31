@@ -42,5 +42,6 @@ console.log("LogicForge · " + suites.join(" "));
 run(process.execPath, ["--test", ...suites]);
 if (flags.includes("--windows")) {
   if (process.platform !== "win32") throw Error("--windows 需要 Windows");
+  run("dotnet", ["run", "--project", "tests/desktop/DesktopChecks.csproj", "-c", "Release"]);
   run("pwsh", ["-NoProfile", "-File", "tools/build-windows.ps1", "-TestOnly"]);
 }

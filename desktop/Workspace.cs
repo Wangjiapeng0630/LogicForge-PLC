@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Text.Json;
 using System.Linq;
+using System.Windows.Input;
 
 namespace LogicForge;
 
@@ -15,6 +16,8 @@ public partial class MainWindow
     Station[] devices = Array.Empty<Station>();
     void InitializeWorkspace()
     {
+        Width = Math.Min(Width, SystemParameters.WorkArea.Width);
+        Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         StateChanged += (_, _) =>
         {
             bool full = WindowState == WindowState.Maximized;
@@ -23,12 +26,52 @@ public partial class MainWindow
         };
         List.Checked += (_, _) => DrawStations();
         Devices.Checked += (_, _) => DrawStations();
-        Prompt.GotKeyboardFocus += (_, _) => Composer.BorderBrush = ColorOf("#4684EF");
-        Prompt.LostKeyboardFocus += (_, _) => Composer.BorderBrush = ColorOf("#BDCCE0");
+        Prompt.GotKeyboardFocus += (_, _) => Composer.BorderBrush = ColorOf("#3276F5");
+        Prompt.LostKeyboardFocus += (_, _) => Composer.BorderBrush = ColorOf("#CCDCEF");
         Rack.SizeChanged += (_, _) => SizeStations();
+        Shell.SizeChanged += (_, _) => AdaptLayout();
         BuildBadge.Visibility = Visibility.Collapsed;
         ShowView(false);
     }
+
+    void AdaptLayout()
+    {
+        bool narrow = Shell.ActualWidth < 1140;
+        VersionText.Visibility = FolderLabel.Visibility = HealthLabel.Visibility = Shortcut.Visibility =
+            narrow ? Visibility.Collapsed : Visibility.Visible;
+        HealthIcon.Margin = FolderIconPath.Margin = new Thickness(0, 0, narrow ? 0 : 8, 0);
+
+        // Keep the station rack visible on short displays, even with a multiline draft.
+        bool compact = Shell.ActualHeight < 786;
+        ContentArea.Margin = compact ? new Thickness(28, 9, 28, 10) : new Thickness(28, 18, 28, 16);
+        bool inline = compact && (Output.Visibility != Visibility.Visible || Shell.ActualWidth >= 1100);
+        Grid.SetRow(Presets, inline ? 0 : 1);
+        Grid.SetColumn(Presets, inline ? 1 : 0);
+        Grid.SetColumnSpan(Presets, inline ? 1 : 3);
+        Presets.Margin = inline ? new Thickness(18, 0, 0, 0) : new Thickness(0, 14, 0, 0);
+        AssistantPanel.Padding = compact ? new Thickness(18, 10, 18, 12) : new Thickness(22, 15, 22, 19);
+        AssistantBar.Margin = new Thickness(0, 0, 0, compact ? 9 : 13);
+        Composer.Padding = compact ? new Thickness(12, 7, 12, 7) : new Thickness(14, 12, 12, 12);
+        Prompt.MinHeight = compact ? 33 : 45;
+        Prompt.MaxHeight = compact ? 56 : 86;
+    }
+
+    void MoveIllustration(object sender, MouseEventArgs e)
+    {
+        if (!Motion.Enabled || Landing.ActualWidth == 0 || Landing.ActualHeight == 0) return;
+        var cursor = e.GetPosition(Landing);
+        Drift.BeginAnimation(TranslateTransform.XProperty, null);
+        Drift.BeginAnimation(TranslateTransform.YProperty, null);
+        Drift.X = (cursor.X / Landing.ActualWidth - .5) * 10;
+        Drift.Y = (cursor.Y / Landing.ActualHeight - .5) * 8;
+    }
+
+    void RestIllustration(object sender, MouseEventArgs e)
+    {
+        Motion.Move(Drift, TranslateTransform.XProperty, 0, 320);
+        Motion.Move(Drift, TranslateTransform.YProperty, 0, 320);
+    }
+
     void Minimize(object sender, RoutedEventArgs e) => SystemCommands.MinimizeWindow(this);
     void Maximize(object sender, RoutedEventArgs e)
     {
@@ -40,16 +83,19 @@ public partial class MainWindow
     void Chat(object sender, RoutedEventArgs e) => ShowView(true);
     void ShowView(bool conversation)
     {
-
+        if (conversation != (Thread.Visibility == Visibility.Visible))
+        {
+            Motion.Move(TabSlide, TranslateTransform.XProperty, conversation ? OverviewTab.Width : 0, 260, true);
+            Motion.Enter(conversation ? Thread : Welcome);
+        }
         Thread.Visibility = conversation ? Visibility.Visible : Visibility.Collapsed;
         Welcome.Visibility = conversation ? Visibility.Collapsed : Visibility.Visible;
         BlankChat.Visibility = Feed.Children.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        Presets.Visibility = offlineRead || conversation && Feed.Children.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
+        Presets.Visibility = locked || offlineRead || conversation && Feed.Children.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
         foreach (var tab in new[] { OverviewTab, ChatTab })
         {
             bool active = (tab == ChatTab) == conversation;
             tab.Foreground = active ? (Brush)FindResource("Blue") : ColorOf("#516175");
-            tab.BorderBrush = active ? tab.Foreground : Brushes.Transparent;
             tab.FontWeight = active ? FontWeights.DemiBold : FontWeights.Normal;
         }
     }
@@ -59,50 +105,107 @@ public partial class MainWindow
         focusStation = name;
         UpdateMemoryBadge();
         FocusChip.Visibility = name.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        FocusChip.Content = new TextBlock { Text = name + "    ×" };
+        FocusChip.Content = new TextBlock { Text = name + "    ×", TextTrimming = TextTrimming.CharacterEllipsis };
+        FocusChip.ToolTip = "清除重点站点 " + name;
         All.Content = name.Length > 0 ? "返回全部站点" : "全部站点";
-        All.IsEnabled = name.Length > 0;
+        All.IsEnabled = !busy && name.Length > 0;
         All.Visibility = name.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         var chosen = devices.FirstOrDefault(s => s.Name == name);
         StationDetail.Text = chosen != null ? $"{name}    /    {chosen.Device}    ·    {chosen.Blocks} 个程序块    ·    {chosen.Tags} 个变量"
-            : devices.Length > 0 ? "点击 PLC 可设为重点站点，再次点击取消选择" : "仅分析离线工程副本";
+            : devices.Length > 0 ? "点击站点聚焦助手，拖动六点手柄调整显示顺序" : "仅分析离线工程副本";
+        StationDetail.ToolTip = StationDetail.Text;
         foreach (Button b in Stations.Children)
         {
             bool active = b.Tag as string == name;
             b.Foreground = active ? ColorOf("#1159CA") : ColorOf("#16293E");
-            b.Background = active ? ColorOf("#E8F2FF") : Brushes.Transparent;
-            b.BorderBrush = active ? ColorOf("#518FF5") : Brushes.Transparent;
+            b.Background = active ? ColorOf("#E1EFFF") : (Brush)FindResource("Glass");
+            b.BorderBrush = active ? ColorOf("#3377F2") : ColorOf("#CEDFF1");
+            System.Windows.Automation.AutomationProperties.SetHelpText(b, active ? "已聚焦，再次点击取消" : "点击聚焦此站点");
         }
         Mode();
     }
     void SizeStations()
     {
-        if (devices.Length == 0) return;
-        if (List.IsChecked == true) { foreach (Button row in Stations.Children) row.Height = Math.Clamp(Math.Floor((Rack.ActualHeight - 6) / devices.Length) - 2, 32, 44); return; }
-        int cols = Math.Min(8, Math.Max(1, (int)(Rack.ActualWidth / 139)));
-        Stations.Columns = Math.Min(devices.Length, cols);
-        var h = Math.Max(132, Math.Min(260, Rack.ActualHeight - 10));
-        foreach (Button b in Stations.Children)
-        {
-            b.Height = h;
-            if (b.Content is StackPanel stack && stack.Children[0] is ControllerDrawing drawing)
-                drawing.Height = Math.Max(65, Math.Min(Math.Min(132, h - 65), Rack.ActualWidth / Stations.Columns * .66));
-        }
+        if (devices.Length == 0 || Rack.ActualWidth <= 0) return;
+        bool list = List.IsChecked == true;
+        int capacity = Math.Clamp((int)((Rack.ActualWidth - 16) / 142), 1, 8);
+        int columns = list ? 1 : Math.Min(capacity, devices.Length);
+        Stations.Columns = columns;
+        Stations.MaxWidth = list ? double.PositiveInfinity : columns * 232;
+        int rows = (devices.Length + columns - 1) / columns;
+        double available = Math.Floor(Rack.ActualHeight / rows) - 9;
+        foreach (Button button in Stations.Children)
+            button.Height = list ? Math.Clamp(available, 35, 47) : Math.Clamp(available, 150, 264);
     }
+
     static TextBlock Caption(string text, double size, string? tone = null, bool strong = false)
     {
         var label = new TextBlock
         {
-            Text = text,
-            FontSize = size,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
+            Text = text, FontSize = size, TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center, TextAlignment = TextAlignment.Center,
             FontWeight = strong ? FontWeights.DemiBold : FontWeights.Normal
         };
         if (tone != null) label.Foreground = ColorOf(tone);
         return label;
     }
+
+    Grid StationListRow(Button button, Station station, string tone)
+    {
+        var row = new Grid { Margin = new Thickness(10, 0, 7, 0) };
+        foreach (var width in new[] { 1.1, 2, 1, 1, 2 })
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(width, GridUnitType.Star) });
+        var fields = new[] { station.Name, station.Device, station.Blocks + " 个块", station.Tags + " 个变量", CompileText(station) };
+        for (int i = 0; i < fields.Length; i++)
+        {
+            var label = Caption(fields[i], 13, i == 4 ? tone : null, i == 0);
+            label.ToolTip = fields[i];
+            Grid.SetColumn(label, i);
+            row.Children.Add(label);
+        }
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var grip = Grip(button);
+        Grid.SetColumn(grip, fields.Length);
+        row.Children.Add(grip);
+        return row;
+    }
+
+    Grid StationCard(Button button, Station station, string tone)
+    {
+        var card = new Grid { Margin = new Thickness(11, 8, 11, 12) };
+        card.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        card.RowDefinitions.Add(new RowDefinition());
+        card.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        card.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var header = new DockPanel();
+        var handle = Grip(button);
+        DockPanel.SetDock(handle, Dock.Right);
+        header.Children.Add(handle);
+        header.Children.Add(new System.Windows.Shapes.Ellipse
+        {
+            Width = 7, Height = 7, Fill = ColorOf(tone), Margin = new Thickness(2, 1, 7, 0), ToolTip = CompileText(station)
+        });
+        var title = Caption(station.Name, 16, null, true);
+        title.TextAlignment = TextAlignment.Left;
+        title.FontFamily = new FontFamily("Segoe UI Semibold, Microsoft YaHei UI");
+        header.Children.Add(title);
+        card.Children.Add(header);
+
+        var image = new ControllerDrawing { Margin = new Thickness(1, 4, 1, 6), MaxHeight = 135 };
+        Grid.SetRow(image, 1);
+        card.Children.Add(image);
+        var device = Caption(station.Device, 12, "#435C77");
+        device.ToolTip = station.Device;
+        Grid.SetRow(device, 2);
+        card.Children.Add(device);
+        var meta = Caption($"{station.Blocks} 块   ·   {station.Tags} 变量", 12, "#506985");
+        meta.Margin = new Thickness(0, 5, 0, 0);
+        Grid.SetRow(meta, 3);
+        card.Children.Add(meta);
+        return card;
+    }
+
     void DrawStations()
     {
         Stations.Children.Clear();
@@ -111,40 +214,28 @@ public partial class MainWindow
         Rack.Visibility = devices.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         Texture.Visibility = list ? Visibility.Collapsed : Visibility.Visible;
         DiagramNote.Text = list ? "数据来自离线快照" : "设备示意 · 不代表实际接线";
-        Stations.Columns = list ? 1 : Math.Max(1, devices.Length);
-        foreach (var s in devices)
+        foreach (var station in displayOrder)
         {
-            var b = new Button { Style = (Style)FindResource("Station"), Tag = s.Name, ToolTip = $"{s.Device}\n{s.Blocks} 个程序块  ·  {s.Tags} 个变量\n" + CompileText(s) };
-            System.Windows.Automation.AutomationProperties.SetName(b, s.Name);
-            b.Click += (_, _) => SetStation(focusStation == s.Name ? "" : s.Name);
-            string? tone = s.Errors == null || s.Warnings == null ? "#758398" : s.Errors > 0 ? "#C33939" : s.Warnings > 0 ? "#C37B16" : "#0E9975";
-            if (list)
+            var button = new Button
             {
-                var grid = new Grid { Margin = new Thickness(8, 0, 8, 0) };
-                foreach (var width in new[] { 1, 2, 1, 1, 2 }) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(width, GridUnitType.Star) });
-                var fields = new[] { s.Name, s.Device, s.Blocks + " 个块", s.Tags + " 个变量", CompileText(s) };
-                for (int i = 0; i < fields.Length; i++)
-                {
-                    var label = Caption(fields[i], 14, i == 4 ? tone : null, i == 0); Grid.SetColumn(label, i); grid.Children.Add(label);
-                }
-                b.Content = grid; b.Height = 40;
-            }
-            else
-            {
-                var stack = new StackPanel();
-                stack.Children.Add(new ControllerDrawing { Height = 104, MaxWidth = 167, Margin = new Thickness(6, 0, 6, 6) });
-                var title = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-                title.Children.Add(new System.Windows.Shapes.Ellipse { Width = 7, Height = 7, Fill = ColorOf(tone), Margin = new Thickness(0, 3, 7, 0), ToolTip = CompileText(s) });
-                var name = Caption(s.Name, 17, null, true); name.FontFamily = new FontFamily("Segoe UI Semibold, Microsoft YaHei UI"); name.MaxWidth = 112;
-                title.Children.Add(name); stack.Children.Add(title);
-                var meta = Caption($"{s.Blocks} 块   ·   {s.Tags} 变量", 12, "#576A80"); meta.Margin = new Thickness(0, 5, 0, 0); stack.Children.Add(meta);
-                b.Content = stack;
-            }
-            Stations.Children.Add(b);
+                Style = (Style)FindResource("Station"), Tag = station.Name,
+                ToolTip = $"{station.Name}   {station.Device}\n{station.Blocks} 个程序块  ·  {station.Tags} 个变量\n" + CompileText(station)
+            };
+            System.Windows.Automation.AutomationProperties.SetName(button, station.Name);
+            button.Click += (_, _) => SetStation(focusStation == station.Name ? "" : station.Name);
+            button.PreviewKeyDown += StationKeys;
+            string tone = offlineRead || station.Errors == null || station.Warnings == null ? "#647991"
+                : station.Errors > 0 ? "#C33939" : station.Warnings > 0 ? "#A15C0A" : "#077D65";
+            button.Content = list ? StationListRow(button, station, tone) : StationCard(button, station, tone);
+            Stations.Children.Add(button);
         }
-        SetStation(focusStation); SizeStations();
+        SetStation(focusStation);
+        SizeStations();
+        if (IsLoaded) Motion.Enter(Stations);
     }
+
     string CompileText(Station s) => offlineRead ? "只读采集 · 未编译" : s.Errors == null || s.Warnings == null ? "编译结果未知" : $"离线编译   {s.Errors} 错误   {s.Warnings} 警告";
+
     void Inspect(object sender, RoutedEventArgs e)
     {
         if (sender is Button button && button.Tag is string query) InspectLocal(focusStation, query);
@@ -269,27 +360,34 @@ public partial class MainWindow
         devices = e.GetProperty("plcs").EnumerateArray().Select(p => new Station(S(p, "name"), S(p, "device"), Num(p, "blocks") ?? 0, Num(p, "tags") ?? 0, Num(p, "errors"), Num(p, "warnings"))).ToArray();
         int errors = devices.Sum(s => s.Errors ?? 0), warnings = devices.Sum(s => s.Warnings ?? 0);
         bool unknown = devices.Length == 0 || devices.Any(s => s.Errors == null || s.Warnings == null);
-        bool good = !unknown && errors == 0;
+        bool good = !unknown && errors == 0 && warnings == 0;
+        ShowProjectState(true);
+        ResetRack();
         BuildBadge.Visibility = Visibility.Visible;
-        BuildBadge.Background = ColorOf(good ? "#DDF4EC" : "#FFF0D7");
-        StateDot.Fill = Build.Foreground = ColorOf(good ? "#087855" : "#996318");
+        BuildBadge.Background = ColorOf(offlineRead ? "#D5E7FF" : errors > 0 ? "#FFE5E6" : good ? "#DDF4EC" : "#FFF0D7");
+        StateDot.Fill = Build.Foreground = ColorOf(offlineRead ? "#185ABD" : errors > 0 ? "#AD243A" : good ? "#087855" : "#885210");
         Build.Text = errors > 0 ? "离线编译有错误" : unknown ? "编译结果不完整" : "离线编译通过";
         BuildDetail.Text = unknown ? "部分站点未核验" : $"{errors} 个错误     {warnings} 个警告";
-        if (offlineRead && e.TryGetProperty("evidence", out var ev))
+        bool hasEvidence = e.TryGetProperty("evidence", out var ev) && ev.ValueKind == JsonValueKind.Object;
+        if (offlineRead)
         {
             Build.Text = "只读采集 · 未编译";
-            string links = S(ev, "links");
-            BuildDetail.Text = $"引用 {S(ev,"refs")} 条  ·  " + (links.Length > 0 ? $"连接 {links} 条" : "连接未核验");
+            BuildDetail.Text = "交叉引用未核验";
+            if (hasEvidence && Num(ev, "refs") is int refs)
+            {
+                string links = Num(ev, "links") is int count ? $"连接 {count} 条" : "连接未核验";
+                BuildDetail.Text = $"引用 {refs} 条  ·  " + links;
+            }
             Presets.Visibility = Visibility.Collapsed;
         }
-        StationTitle.Text = "PLC 站点";
-        Intro.Text = $"共 {devices.Length} 台";
-        Totals.Text = $"TIA Portal V21     /     {devices.Length} 台 PLC     /     {devices.Sum(s => s.Blocks)} 个程序块     /     {devices.Sum(s => s.Tags)} 个变量";
-        Heading.Text = "没有可用的 PLC 站点";
+        Totals.Text = offlineRead ? "TIA Portal V21    ·    只读快照" : "TIA Portal V21    ·    离线副本";
+        PlcCount.ShowCount(devices.Length);
+        BlockCount.ShowCount(devices.Sum(s => s.Blocks));
+        TagCount.ShowCount(devices.Sum(s => s.Tags));
         var gaps = e.GetProperty("gaps").EnumerateArray().Select(g => g.ToString()).ToArray();
-        Build.ToolTip = (offlineRead && e.TryGetProperty("evidence", out var counts) ? $"完整交叉引用 {S(counts,"read")}/{S(counts,"total")} 个块\n" : "") + string.Join("\n", gaps);
+        Build.ToolTip = (offlineRead && hasEvidence && Num(ev, "read") is int read && Num(ev, "total") is int total ? $"完整交叉引用 {read}/{total} 个块\n" : "") + string.Join("\n", gaps);
         Status.Text = gaps.Length == 0 ? "已加载离线快照" : "已加载离线快照  ·  " + gaps.Length + " 项覆盖提示，悬停查看";
-        Status.ToolTip = Build.ToolTip;
+        Status.ToolTip = BuildBadge.ToolTip = Build.ToolTip;
         DrawStations();
     }
 }

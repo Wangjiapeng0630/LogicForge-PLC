@@ -18,21 +18,23 @@ node scripts/agent-demo.cjs design-chain
 
 本次也包含[跨站追踪与故障诊断](docs/AGENT-V3.md#没有正常版本时怎么查)、[反例检验](docs/AGENT-V3.md#用反例区分故障假设)、[时序分析](docs/AGENT-V3.md#时序和状态诊断)及[双快照对照](docs/AGENT-V3.md#离线测试设计与双快照对照)。
 
+## 桌面 v2.2 开发预览
+
+从工程概览选中一台 PLC，在「本机追踪」查变量、程序块和网络。拖动站点手柄可以重排卡片，切换到列表后保留顺序和选站。只读采集支持[查交叉引用和跨站通信](desktop/README.md#只读采集与跨站追踪)。[桌面使用手册](desktop/README.md#工程概览)
+
+![v2.2 桌面预览中选中 PLC_2 的工程概览](docs/images/desktop-22.png)
+
+图中使用虚构的六站包装线快照，未附编译记录。设备图仅作示意，站点圆点表示快照中的编译情况。桌面端不连接现场 PLC。
+
 ## 稳定桌面版
 
 在 Windows 上打开已有的博图 V21 工程，查变量、定位统计异常，或者让 MiMoCode 规划新的生产统计程序。先看清每个输入、公式和调用位置，确认后由本机在独立副本中建块、编译、保存并重开核验。
-
-桌面源码 v2.2 开发版新增[只读采集与跨站追踪](desktop/README.md#只读采集与跨站追踪)。在工程副本查博图交叉引用和 GET/PUT 通信伙伴，不编译、不调用模型。以下桌面和向导下载仍为 v2.1。
 
 **[一键安装 Windows 版](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/download/v2.1/LogicForge-v2.1-Setup.exe)** · [完整离线 IO 向导](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/download/v2.1/LogicForge-IO-v2.1.zip) · [全部下载 v2.1](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/tag/v2.1) · [安装和使用手册](desktop/README.md) · [六站实测报告](desktop/benchmark-v2.0.md) · [更新记录](CHANGELOG.md) · [MIT 许可](LICENSE)
 
 [![持续集成](https://github.com/Wangjiapeng0630/LogicForge-PLC/actions/workflows/ci.yml/badge.svg)](https://github.com/Wangjiapeng0630/LogicForge-PLC/actions/workflows/ci.yml)
 
 首次安装请先核对 [SHA256SUMS.txt](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/download/v2.1/SHA256SUMS.txt)。安装器未签名，按当前 Windows 用户安装应用，默认勾选全局 Skill 和桌面快捷方式。更新前请关闭旧版。第三方运行环境需自行准备。详见[安装与回退](desktop/README.md#一键安装)。
-
-![v2.1 实际桌面窗口，选择 PLC_6 并填写新建统计程序的需求](docs/images/lf-develop.png)
-
-上图用虚构的包装产线快照演示操作位置，未提供编译记录，因此显示“编译结果不完整”。实际建块要求目标站编译通过。实测工程及其源码没有随包发布。
 
 ## 先选入口
 
