@@ -34,6 +34,114 @@ async function demo() {
     };
   }
   try {
+    if (process.argv[2] === "design-sim") {
+      // Invented paired FCs. Only exercise local design and prediction.
+      const fragment = (body) =>
+        [
+          "NETWORK",
+          "RUNG wire#powerrail",
+          body,
+          "END_RUNG",
+          "END_NETWORK",
+          "",
+        ].join("\n");
+      function snapshot(edge) {
+        const folder = path.join(dir, edge);
+        fs.mkdirSync(folder);
+        const code = fragment(
+          [
+            edge + "_Contact(",
+            ' operand := "Pulse",',
+            ' bit := "Memo"',
+            ")",
+            'Contact( "Enabled" )',
+            "{",
+            ' S7_Expression := "IN1 / IN2 * IN3"',
+            "}",
+            "Calculate(",
+            ' in1 := "Accepted",',
+            ' in2 := "Checked",',
+            " in3 := 100.0,",
+            ' out => "Rate"',
+            ")",
+          ].join("\n"),
+        );
+        const blocks = [fragment('"Inspect"()'), code].map((text, i) => {
+          const id = i ? "FC12" : "OB1",
+            source = id + ".s7dcl";
+          fs.writeFileSync(path.join(folder, source), text);
+          return {
+            id,
+            source,
+            name: i ? "Inspect" : "Main",
+            language: "LAD",
+            hash: sha(text),
+            route: i ? "referenced" : "entry",
+            ...scan(text),
+          };
+        });
+        const plc = {
+          plc: "Demo",
+          device: "Demo rack",
+          partial: false,
+          blocks,
+          crossRefs: { complete: true, rows: [] },
+          tags: [{ name: "Rate", address: "%MD100", dataType: "Real" }],
+        };
+        fs.writeFileSync(
+          path.join(folder, "index.json"),
+          JSON.stringify({
+            schema: 1,
+            version: "21",
+            project: "Demo",
+            complete: true,
+            plcs: [plc],
+            connections: {
+              items: [
+                {
+                  name: "DemoLink",
+                  station: plc.plc,
+                  device: plc.device,
+                  partner: "Display",
+                  kind: "S7Connection",
+                  id: "105",
+                  valid: true,
+                },
+              ],
+            },
+            gaps: ["Synthetic example only"],
+          }),
+        );
+        return folder;
+      }
+      const preview = require("./agent-sim-design.cjs").designSimulation(
+        snapshot("N"),
+        snapshot("P"),
+        path.join(dir, "out"),
+      );
+      console.log(
+        "离线合成预演 · " +
+          preview.plc +
+          " " +
+          preview.block +
+          " N" +
+          preview.network +
+          " · " +
+          preview.term,
+      );
+      console.table(
+        preview.scans.map(({ scan, signal, good, total, normal, fault }) => ({
+          scan,
+          signal,
+          good,
+          total,
+          normal,
+          fault,
+        })),
+      );
+      console.log(preview.limits);
+      return;
+    }
     const pack = station(
       "Pack",
       [

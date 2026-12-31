@@ -101,7 +101,7 @@ function render(plan) {
 function fingerprint(plan) {
   return sha(JSON.stringify(plan));
 }
-function prepare(file, target) {
+function prepare(file, target, evidence) {
   const config = json(file);
   const plan = {
     profile: "LF_Proof/v2",
@@ -132,6 +132,7 @@ function prepare(file, target) {
     );
     plan[k] = { snapshot, index: config[k].index };
   }
+  if (evidence) plan.designHash = sha(JSON.stringify(evidence, null, 2));
   const source = render(plan);
   plan.sourceHash = sha(source);
   // Test the bindings on both models before creating a file or requesting a run.
@@ -144,6 +145,7 @@ function prepare(file, target) {
     { snapshot: plan.normal.snapshot, reference: plan.fault },
     target,
   );
+  if (evidence) save(path.join(dir, "design.json"), evidence);
   save(path.join(dir, "plan.json"), plan);
   fs.writeFileSync(path.join(dir, "bench.scl"), source, { flag: "wx" });
   const preview = {

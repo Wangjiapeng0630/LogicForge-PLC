@@ -378,7 +378,7 @@ test("监视表拒绝 DInt 错分组、越界、指数、小数及 REAL 混用�
   sample.rows[8] = sample.rows[8].replace(/25$/, "1_000");
   assert.throws(() => sim.parseTable(sample), /数值不可读/);
 });
-function dual(t) {
+function dual(t, fc = false) {
   const model = (kind) => {
     const text = net(
       rung(
@@ -388,7 +388,27 @@ function dual(t) {
         'Calculate(\n in1 := "Good",\n in2 := "Total",\n in3 := 100.0,\n out => "Speed"\n)',
       ),
     );
-    const { snapshot } = fixture(t, text);
+    const { snapshot } = fc
+      ? fixture(t, net(rung('"Aux"()')), text)
+      : fixture(t, text);
+    if (fc) {
+      const f = path.join(snapshot, "index.json");
+      const data = JSON.parse(fs.readFileSync(f));
+      data.connections = {
+        items: [
+          {
+            name: "DemoLink",
+            station: "Station",
+            device: "Rack",
+            partner: "Display",
+            kind: "S7Connection",
+            id: "105",
+            valid: true,
+          },
+        ],
+      };
+      fs.writeFileSync(f, JSON.stringify(data));
+    }
     return {
       snapshot,
       index: sha(fs.readFileSync(path.join(snapshot, "index.json"))),
@@ -770,4 +790,129 @@ test("test designer rejects path reuse, source drift, unknown stations and execu
     () => design(b, path.join(a, "result"), { candidate: a }),
     /不一致/,
   );
+});
+
+const {
+  designSimulation,
+  validateDesign,
+  project,
+} = require("../tiaxmz-tgdwjp/scripts/agent-sim-design.cjs");
+function designFixture(t) {
+  const { normal, fault } = dual(t, true);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "lf-auto-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const preview = designSimulation(
+    normal.snapshot,
+    fault.snapshot,
+    path.join(root, "analysis"),
+  );
+  const dir = preview.folder;
+  const read = (name) => JSON.parse(fs.readFileSync(path.join(dir, name)));
+  return {
+    preview,
+    dir,
+    plan: read("plan.json"),
+    record: read("design.json"),
+    root,
+    normal,
+    fault,
+  };
+}
+test("自主试验从两份快照推导绑定和单脉冲，并在计数约束下重新预演", (t) => {
+  const { preview, dir, plan, record } = designFixture(t);
+  assert.equal(preview.state, "preview");
+  assert.equal(preview.source, "synthetic");
+  assert.equal(plan.block, "FC21");
+  assert.equal(plan.enable, "Run");
+  assert.equal(plan.memory, "Latch");
+  assert.equal(plan.numerator, "Good");
+  assert.equal(plan.denominator, "Total");
+  assert.deepEqual(plan.stimulus, { rise: 2, fall: 4, good: [2, 4, 6, 6, 8] });
+  assert.deepEqual(
+    preview.scans.map((r) => r.normal),
+    [25, 25, 25, 60, 60],
+  );
+  assert.deepEqual(
+    preview.scans.map((r) => r.fault),
+    [25, 40, 40, 40, 40],
+  );
+  assert.equal(record.selected.hypotheses[0].witness.alternative, 200);
+  assert.equal(fs.existsSync(path.join(dir, "capture.json")), false);
+  assert.throws(() => openTrial(dir, []), /networks.json/);
+});
+test("自主试验拒绝无分歧、反向沿、额外条件、错误公式及不满足约束的脉冲", async (t) => {
+  const { record, root, normal, fault } = designFixture(t);
+  for (const mutate of [
+    (x) => x.changes.push(x.changes[0]),
+    (x) => (x.changes[0].after.and[1].negated = true),
+    (x) => (x.base.writers[0].tree.right.number = 99),
+    (x) => (x.cases[0].stimulus.rows[4].inputs.Sensor = true),
+    (x) => (x.cases[0].stimulus.rows[0].inputs.Good = 11),
+    (x) => (x.cases[0].stimulus.rows[0].inputs.Total = 0),
+    (x) => x.candidate.notes.push("pending"),
+  ]) {
+    const item = structuredClone(record.selected);
+    mutate(item);
+    assert.throws(() => project(item));
+  }
+  assert.throws(
+    () =>
+      designSimulation(
+        normal.snapshot,
+        normal.snapshot,
+        path.join(root, "same"),
+      ),
+    /唯一/,
+  );
+  assert.throws(
+    () =>
+      designSimulation(
+        fault.snapshot,
+        normal.snapshot,
+        path.join(root, "reversed"),
+      ),
+    /下降沿/,
+  );
+  await assert.rejects(
+    main(["design-sim", normal.snapshot, fault.snapshot, "--review"]),
+    /design-sim/,
+  );
+});
+test("自主试验拒绝设计记录、计划或 V18 回读在审批前后变化", (t) => {
+  const { dir, plan } = designFixture(t);
+  validateDesign(plan, dir);
+  assert.throws(
+    () => validateDesign({ ...plan, term: "Wrong" }, dir),
+    /不匹配/,
+  );
+  // Synthetic host receipts test the JS change guard, not Siemens XML semantics.
+  const files = {
+    original: "FC21.xml",
+    Ref: "read-LF_Ref.xml",
+    Mut: "read-LF_Mut.xml",
+    OB1: "read-Station Main.xml",
+  };
+  const hashes = {};
+  for (const [key, name] of Object.entries(files)) {
+    fs.writeFileSync(path.join(dir, name), key);
+    hashes[key] = sha(key);
+  }
+  fs.writeFileSync(
+    path.join(dir, "networks.json"),
+    JSON.stringify({
+      state: "matched",
+      block: "FC21",
+      network: 1,
+      sha256: hashes,
+    }),
+  );
+  fs.writeFileSync(path.join(dir, "OB1.sha256"), hashes.OB1);
+  const trial = openTrial(dir, []);
+  assert.equal(trial.review.designHash, plan.designHash);
+  assert.equal(trial.review.exportsAtReview.OB1, hashes.OB1);
+  fs.appendFileSync(path.join(dir, files.Ref), "changed");
+  assert.throws(() => trial.approve({ ...trial.review, allow: true }), /回读/);
+  assert.equal(trial.stage, "review");
+  fs.appendFileSync(path.join(dir, "design.json"), " ");
+  assert.throws(() => validateDesign(plan, dir), /记录已变化/);
 });

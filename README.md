@@ -2,21 +2,21 @@
 
 > AI 可以提出方案，但工程师保留决定权；自动化可以提高效率，但责任不能被自动化。
 
-**[Agent v3.0.0-alpha.1 预发布](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/tag/v3.0.0-alpha.1)** · [内核手册与实测范围](docs/AGENT-V3.md) · [稳定桌面版 v2.1](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/tag/v2.1)
+**[Agent v3.0.0-alpha.8 预发布](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/tag/v3.0.0-alpha.8)** · [内核手册与实测范围](docs/AGENT-V3.md) · [稳定桌面版 v2.1](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/tag/v2.1)
 
-开发分支 **v3.0.0-alpha.7** 新增 [离线测试设计与双快照对照](docs/AGENT-V3.md#离线测试设计与双快照对照)。从 LAD 网络生成合成输入，定位两份快照首次算出不同结果的扫描，列出无法判断的目标。不调用模型、博图或 PLCSIM。
+**这次更新让序匠从两份程序快照里找出更新沿差异，设计能区分两种行为的测试，再核对仿真读数。** 在一份隔离的 V18 工程副本上，PLCSIM 虚拟 1214C 的两条路径在第 2 次扫描首次分歧，10 个锁存值都与预演一致。[查看五次扫描的实测表](docs/AGENT-V3.md#alpha8-实测范围)。
 
-v3.0.0-alpha.6 新增 [V18 仿真试验计划](docs/AGENT-V3.md#v18-仿真试验计划)。可预演五次扫描、生成独立测试入口、按新实例核对两次采集和停止状态。博图界面与虚拟 CPU 操作仍需受信任的本机宿主。
+下载 [Agent 命令行包](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/download/v3.0.0-alpha.8/LogicForge-Agent-v3.0.0-alpha.8.zip) 并解压，使用 Node.js 22+ 运行虚构示例，无需博图、模型账号或联网。
 
-v3.0.0-alpha.5 新增 [V18 仿真记录复核](docs/AGENT-V3.md#v18-仿真记录复核)。已在本机 PLCSIM V18 用隔离副本验证一次百分比更新沿故障。命令行可对照导出的网络、锁存读数与两份快照，仿真操作由外部宿主完成。
+```powershell
+node scripts/agent-demo.cjs design-sim
+```
 
-v3.0.0-alpha.4 新增[时序和状态诊断](docs/AGENT-V3.md#时序和状态诊断)。从连续扫描中核对触发沿、同一扫描内写入覆盖和定时器复位。仅限受支持的 LAD 网络，需单独提供扫描记录或合成序列。
+从仓库源码运行时使用 `node tiaxmz-tgdwjp/scripts/agent-demo.cjs design-sim`。演示只做离线预演。真实试验仅验证了单网络百分比更新沿，工程师逐次审批后由受信任的本机宿主操作博图与虚拟 CPU。发布包不含无人值守驱动、工程文件或桌面安装器。
 
-v3.0.0-alpha.3 新增[故障假设与反例检验](docs/AGENT-V3.md#用反例区分故障假设)。提供直接输入、观测和业务期望后，可核对每个候选被哪一行数据排除。仅用于离线诊断。
+本次也包含[跨站追踪与故障诊断](docs/AGENT-V3.md#没有正常版本时怎么查)、[反例检验](docs/AGENT-V3.md#用反例区分故障假设)、[时序分析](docs/AGENT-V3.md#时序和状态诊断)及[双快照对照](docs/AGENT-V3.md#离线测试设计与双快照对照)。
 
-v3.0.0-alpha.2 新增[无参考版本的本机诊断](docs/AGENT-V3.md#没有正常版本时怎么查)。在源码目录执行 `node tiaxmz-tgdwjp/scripts/agent-demo.cjs diagnose`，试查包装线计数异常。使用静态规则，无需模型账号。已发布的 alpha.1 包不含该命令。
-
-新版内核能从 PLC 变量追查跨站来源，比对参考快照并生成可审查的修改提案。下载命令行包后，使用 Node.js 22+ 运行 `node scripts/agent-demo.cjs` 即可体验虚构两站示例，无需博图或模型账号。本次预发布不含桌面安装器。
+## 稳定桌面版
 
 在 Windows 上打开已有的博图 V21 工程，查变量、定位统计异常，或者让 MiMoCode 规划新的生产统计程序。先看清每个输入、公式和调用位置，确认后由本机在独立副本中建块、编译、保存并重开核验。
 

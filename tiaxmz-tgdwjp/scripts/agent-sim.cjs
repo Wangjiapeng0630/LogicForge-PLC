@@ -353,6 +353,7 @@ function verifyFiles(file, record, output) {
     plan[k].snapshot = fs.realpathSync.native(
       path.resolve(path.dirname(file), plan[k].snapshot),
     );
+  require("./agent-sim-design.cjs").validateDesign(plan, path.dirname(file));
   const out = verify(plan, capture);
   const dir = require("./agent-execute.cjs").destination(
     { snapshot: plan.normal.snapshot, reference: plan.fault },
@@ -371,6 +372,7 @@ function verifyFiles(file, record, output) {
   };
   save(report, {
     ...out,
+    designHash: plan.designHash,
     planHash,
     captureHash,
     context,

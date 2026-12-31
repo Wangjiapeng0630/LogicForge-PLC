@@ -12,6 +12,41 @@ const { randomUUID } = require("node:crypto");
 function openTrial(folder, prior) {
   const file = path.join(folder, "plan.json"),
     plan = json(file);
+  // A design-generated plan also needs reopened V18 readbacks from the trusted host.
+  function readbacks() {
+    if (!plan.designHash) return;
+    check(
+      /^FC[0-9]+$/.test(plan.block) &&
+        /^[A-Za-z][A-Za-z0-9_]{0,47}$/.test(plan.plc),
+      "不支持的块",
+    );
+    const net = json(path.join(folder, "networks.json"));
+    check(
+      net.state === "matched" &&
+        net.block === plan.block &&
+        net.network === plan.network,
+      "未核验 V18 网络",
+    );
+    const records = {
+      original: plan.block + ".xml",
+      Ref: "read-LF_Ref.xml",
+      Mut: "read-LF_Mut.xml",
+      OB1: "read-" + plan.plc + " Main.xml",
+    };
+    const hashes = {
+      ...net.sha256,
+      OB1: fs.readFileSync(path.join(folder, "OB1.sha256"), "utf8").trim(),
+    };
+    for (const [k, name] of Object.entries(records)) {
+      check(
+        sha(fs.readFileSync(path.join(folder, name))) ===
+          hashes[k]?.toLowerCase(),
+        "V18 回读已变化 " + k,
+      );
+    }
+    return hashes;
+  }
+  const exportsAtReview = readbacks();
   const planId = fingerprint(plan),
     nonce = randomUUID();
   check(
@@ -32,6 +67,8 @@ function openTrial(folder, prior) {
   };
   const log = path.join(folder, "events.jsonl");
   function guard() {
+    require("./agent-sim-design.cjs").validateDesign(plan, folder);
+    check(equal(readbacks(), exportsAtReview), "V18 审批后回读变化");
     check(
       fingerprint(json(file)) === planId &&
         plan.sourceHash === sha(render(plan)) &&
@@ -56,7 +93,7 @@ function openTrial(folder, prior) {
     );
   let state = "review",
     last;
-  event(state, { prior });
+  event(state, { prior, exportsAtReview });
   function move(stage, details) {
     state = stage;
     event(stage, details);
@@ -84,6 +121,8 @@ function openTrial(folder, prior) {
     );
   }
   const challenge = {
+    designHash: plan.designHash,
+    exportsAtReview,
     block: plan.block,
     network: plan.network,
     term: plan.term,

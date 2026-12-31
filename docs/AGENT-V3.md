@@ -1,8 +1,61 @@
-# LogicForge·序匠 | Agent 内核 v3.0.0-alpha.7 开发版
+# LogicForge·序匠 | Agent 内核 v3.0.0-alpha.8 预发布版
 
 > AI 可以提出方案，但工程师保留决定权；自动化可以提高效率，但责任不能被自动化。
 
-这是开发分支的命令行内核。桌面和安装器仍标为 v2.2。可在 Node.js 22+ 上对已有快照做追踪、对照和提案。重新读取工程、编译或执行还需要 Windows、TIA Portal V21、Openness 权限和本地 MCP。安装路径和服务版本见[桌面手册](https://github.com/Wangjiapeng0630/LogicForge-PLC/blob/v3.0.0-alpha.1/desktop/README.md)。第三方软件没有打包。
+本次预发布提供命令行内核。源码内桌面和安装器仍标为 v2.2，已发布的稳定桌面版为 v2.1。可在 Node.js 22+ 上对已有快照做追踪、对照和提案。重新读取工程、编译或执行还需要 Windows、TIA Portal V21、Openness 权限和本地 MCP。安装路径和服务版本见[桌面手册](https://github.com/Wangjiapeng0630/LogicForge-PLC/blob/v3.0.0-alpha.8/desktop/README.md)。第三方软件没有打包。
+
+## 从两份快照设计一次 V18 仿真试验
+
+**先试离线演示。** 在解压后的命令行包根目录运行以下命令。只需 Node.js 22+，无需安装博图、配置模型或联网。源码检出目录请把 `scripts/` 换成 `tiaxmz-tgdwjp/scripts/`。
+
+```powershell
+node scripts/agent-demo.cjs design-sim
+```
+
+演示在临时目录生成两份虚构的 LAD 快照，从中找出 Demo 站 FC12 第 1 网络的更新沿差异。预演中两条路径在第 2 次扫描首次分歧，末值为 60% 和 40%。演示退出后会清理临时目录。它没有运行虚拟 CPU。
+
+### 自有快照与审批边界
+
+1. 准备同一项目的两份完整快照。第一份代表拟保留的行为，第二份代表待核对的行为。输入是含 index.json 和源文件的快照目录，不能将 .ap18 文件直接传入。示例使用命令行包的路径。
+2. 在两份快照之外指定全新结果目录。工具自动比较目标，推导站点、FC、网络、沿记忆、使能、分子和分母，重新计算受约束的五次输入。它不会连接博图。
+3. 检查 summary.md、report.json 和 trial/design.json。原输入只用来寻找差异，可能超出业务范围。预演保留脉冲，将分子排序为非递减计数，分母固定为 10，初值固定为 25%，不沿用原数值预测和时间间隔。trial/plan.json、bench.scl 和 preview.json 分别是试验计划、入口草稿和合成推算。
+4. 目前只支持参考下降沿、对照上升沿串联常开使能的单个百分比计算。可建模目标中必须只有一项有输出差异，不接受目标缺失或超过目标数量预算。其他未建模项仍须检查。出现多个差异、额外门控、无法隔离的清零或不满足计数约束时，保留对照报告并停止，不执行试验。
+
+```powershell
+node scripts/agent.cjs design-sim ./baseline ./candidate ./review
+```
+
+### 仅供受信任的本机宿主使用
+
+实际试验还需要 Windows、PowerShell 7、TIA Portal V18、对应的 Openness 权限和 S7-PLCSIM V18。工程师必须逐次核实差异并批准独立副本与新虚拟实例。包内不提供绕过审批的接口，不含现场工程、证书、博图或自动操作博图界面的驱动。文件摘要用于识别变化，不能证明宿主或读数可信。
+
+- **离线生成草稿**。从可信的 V18 FC 导出中提取对应网络。以下命令将两份待审 XML 写入 trial/draft，全新目录才可生成。只接受与本次验证一致的 V18 FlgNet 结构、接线、引脚顺序和常量。等价但序列化不同的 XML 也可能被拒绝。FC 其余头部和接口来自本地导出，须另行审查，不要公开。
+- **副本编译与回读**。核对设备型号、占用地址、所有 OB、FC 编号和定时任务。只在专用隔离副本中使用测试入口和 LF_Proof 测试变量。宿主负责导入、编译、保存、重开和导出，编译异常时停止。把原 FC 导出放到 trial 目录并按块号命名，如 FC12.xml。另需同目录的 read-LF_Ref.xml、read-LF_Mut.xml 和 `read-站点名 Main.xml`。stage-sim.ps1 在试验开始前校验设计摘要和三个回读块，写入 networks.json 及 OB1.sha256。
+- **一次授权与采集**。按下文的[宿主流程](#第二步-宿主管理审批与采集)核对本机内部 Softbus 和唯一新实例。openTrial 绑定设计、程序回读和本次计划，采集两次监视表并确认停止。没有可靠读数或未确认 STOP 时不能报告匹配。verify-sim.ps1 可在事后离线复核。严禁连接实体 PLC，严禁将本试验副本投用。
+
+```powershell
+# 步骤之间需要单独的工程师审查、受控副本操作和仿真采集
+$trial = './review/trial'
+pwsh -NoProfile -File ./tools/check-sim-network.ps1 -Plan "$trial/plan.json" -Original ./source/FC12.xml -DraftPair
+# 副本重开且回读文件齐备后
+pwsh -NoProfile -File ./tools/stage-sim.ps1 -Folder $trial
+# 宿主已确认 STOP 并保存 capture.json 后
+pwsh -NoProfile -File ./tools/verify-sim.ps1 -Plan "$trial/plan.json" -Capture "$trial/capture.json" -Exports $trial -Output ./checked
+```
+
+### alpha.8 实测范围
+
+对同一六站项目的两份 V21 快照做离线设计。108 个输出候选中，70 个在窗口内未见差异，37 个未建模，1 个符合试验条件。随后在同源 V18 专用副本上提取单网络，编译及重开复编均为 0 错误、0 警告。通过本机 V18 虚拟 1214C 的一次运行读回两组锁存值。双读的 20 个变量一致，以下 10 个输出与预演一致，已确认虚拟实例停止。
+
+| 扫描 | 计划信号 | 计划计数 | 参考下降沿实测 | 对照上升沿实测 |
+| --- | --- | --- | --- | --- |
+| 1 | 0 | 2 / 10 | 25% | 25% |
+| 2 | 1 | 4 / 10 | 25% | 40% |
+| 3 | 1 | 6 / 10 | 25% | 40% |
+| 4 | 0 | 6 / 10 | 60% | 40% |
+| 5 | 0 | 8 / 10 | 60% | 40% |
+
+试验使用人为注入的已知变更，激励由入口程序还原。两次读取来自同一次运行。没有验证原始 OB1、六站整线、真实扫描间隔或跨版本工程等价性。结果仅供工程师复核采样时点，未执行修复。实机仍需分别验证输入滤波、调度、断电初态、计数溢出、零分母保护、通信和安全联锁。
 
 ## 离线测试设计与双快照对照
 
@@ -29,7 +82,7 @@ node tiaxmz-tgdwjp/scripts/agent.cjs compare-tests ./baseline ./candidate ./comp
 
 六份已知变更的历史快照都检出了预期网络的差异，涵盖停机时间来源、时间换算、分子分母互换、触发沿、清零条件和复位沿。另在两份纯文本快照副本中分别改变加法和计数来源，也能找出对应网络。以上是同一工程的回归和合成对照，不能估算对陌生工程的检出率。
 
-本功能不调用 MiMo、TIA 或 PLCSIM，不产生可执行审批，不会把预测填成观测。以下 V18 试验是单独的受限流程，不能直接执行此处生成的任意用例。后续若要验证实际行为，仍需分别检查仿真读数、实机任务周期、I/O 刷新、通信延迟、断电恢复和安全联锁。
+design-tests 与 compare-tests 不调用 MiMo、TIA 或 PLCSIM，不会把预测填成观测。design-sim 仅支持上文所列的一种对照试验，无法执行任意用例。后续若要验证实际行为，仍需分别检查仿真读数、实机任务周期、I/O 刷新、通信延迟、断电恢复和安全联锁。
 
 ## 无需博图的演示
 
