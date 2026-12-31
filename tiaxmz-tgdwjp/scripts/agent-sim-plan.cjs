@@ -39,6 +39,8 @@ function stimulus(plan) {
   return { rise, fall, rows };
 }
 function render(plan) {
+  if (plan.profile === "LF_Chain/v1")
+    return require("./agent-chain.cjs").render(plan);
   const { rise, fall, rows } = stimulus(plan);
   check(
     plan.profile === "LF_Proof/v2" &&

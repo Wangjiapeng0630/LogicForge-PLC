@@ -135,11 +135,24 @@ function project(result) {
 }
 
 function validateDesign(plan, folder) {
+  const chain = plan.profile === "LF_Chain/v1";
+  if (chain) check(/^[0-9a-f]{64}$/.test(plan.designHash), "缺少跨块设计摘要");
   if (!Object.hasOwn(plan, "designHash")) return;
   const file = path.join(folder, "design.json");
   const raw = fs.readFileSync(file);
   check(sha(raw) === plan.designHash, "自主测试设计记录已变化");
   const record = JSON.parse(raw.toString("utf8"));
+  if (chain) {
+    check(
+      equal(record.binding, plan.binding) &&
+        equal(
+          json(path.join(folder, "tags.json")),
+          require("./agent-chain.cjs").tags,
+        ),
+      "跨块设计或变量表不匹配",
+    );
+    return;
+  }
   check(
     record.baseline === plan.normal.index &&
       record.candidate === plan.fault.index,

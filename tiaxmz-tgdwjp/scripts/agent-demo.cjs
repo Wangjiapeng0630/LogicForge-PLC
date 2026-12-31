@@ -8,6 +8,76 @@ const { sha } = require("./fault-map.cjs");
 const { scan } = require("./tia-review.cjs");
 const { main } = require("./agent.cjs");
 
+// Fictional station, only for the offline parser. No project files or PLC transport.
+function chainExample(dir, options = {}) {
+  const network = (...lines) =>
+    [
+      "NETWORK",
+      "RUNG wire#powerrail",
+      ...lines,
+      "END_RUNG",
+      "END_NETWORK",
+      "",
+    ].join("\n");
+  const a = network('"RateBlock"()'),
+    b = network('"CountBlock"()');
+  const main = options.main ?? a + b;
+  const calc = network(
+    'Contact( "Cycle" )',
+    '"Gate".TOF(\n pt := T#200ms,\n et =>\n)',
+    "{",
+    ' S7_Expression := "IN3 / (IN1 + IN2) * IN4"',
+    "}",
+    'Calculate(\n in1 := "Reject",\n in2 := "Accept",\n in3 := "Pieces",\n in4 := 100.0,\n out => "Yield"\n)',
+  );
+  const reset = network(
+    'Contact( "Reset" )',
+    'Move(\n in := 0.0,\n out1 => "Yield"\n)',
+  );
+  const sum = network(
+    'Add(\n in1 := "North",\n in2 := "South",\n out => "Pieces"\n)',
+  );
+  const blocks = [
+    ["OB1", "Main", main],
+    ["FC27", "RateBlock", options.consumer ?? calc + reset],
+    ["FC36", "CountBlock", options.producer ?? sum],
+  ].map(([id, name, text]) => {
+    const source = id + ".s7dcl";
+    fs.writeFileSync(path.join(dir, source), text);
+    return {
+      id,
+      name,
+      source,
+      language: "LAD",
+      hash: sha(text),
+      route: id === "OB1" ? "entry" : "referenced",
+      ...scan(text),
+    };
+  });
+  const plc = {
+    plc: "Demo",
+    device: "Demo rack",
+    partial: false,
+    blocks,
+    crossRefs: { complete: true, rows: [] },
+    tags: [
+      { name: "Yield", address: "%MD104", dataType: "Real" },
+      { name: "Pieces", address: "%MD108", dataType: "DInt" },
+    ],
+  };
+  fs.writeFileSync(
+    path.join(dir, "index.json"),
+    JSON.stringify({
+      schema: 1,
+      version: "21",
+      project: "Demo",
+      complete: true,
+      plcs: [plc],
+      gaps: [],
+    }),
+  );
+  return { a, b, calc, reset, sum };
+}
 async function demo() {
   const fault = process.argv[2] === "diagnose";
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "logicforge-demo-"));
@@ -34,6 +104,42 @@ async function demo() {
     };
   }
   try {
+    if (process.argv[2] === "design-chain") {
+      const folder = path.join(dir, "snapshot");
+      fs.mkdirSync(folder);
+      chainExample(folder);
+      const preview = require("./agent-chain.cjs").prepare(
+        folder,
+        path.join(dir, "out"),
+      );
+      if (preview.state !== "preview") throw Error(preview.reason);
+      const { read, sources, later, input, term } = preview.selected;
+      console.log(
+        "合成预演，未运行仿真。",
+        read.block,
+        "先读取",
+        input,
+        sources[0].block,
+        "随后更新。",
+        term,
+        "还会在",
+        later[0].block,
+        "N" + later[0].network,
+        "被清零。",
+      );
+      console.table(
+        preview.scans.map(
+          ({ scan, expectedSum, expectedBefore, expectedAfter, role }) => ({
+            scan,
+            expectedSum,
+            expectedBefore,
+            expectedAfter,
+            role,
+          }),
+        ),
+      );
+      return;
+    }
     if (process.argv[2] === "design-sim") {
       // Invented paired FCs. Only exercise local design and prediction.
       const fragment = (body) =>
@@ -199,7 +305,9 @@ async function demo() {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
-demo().catch((e) => {
-  console.error(e.message);
-  process.exitCode = 1;
-});
+module.exports = { chainExample };
+if (require.main === module)
+  demo().catch((e) => {
+    console.error(e.message);
+    process.exitCode = 1;
+  });

@@ -1,8 +1,54 @@
-# LogicForge·序匠 | Agent 内核 v3.0.0-alpha.8 预发布版
+# LogicForge·序匠 | Agent 内核 v3.0.0-alpha.9 开发版
 
 > AI 可以提出方案，但工程师保留决定权；自动化可以提高效率，但责任不能被自动化。
 
-本次预发布提供命令行内核。源码内桌面和安装器仍标为 v2.2，已发布的稳定桌面版为 v2.1。可在 Node.js 22+ 上对已有快照做追踪、对照和提案。重新读取工程、编译或执行还需要 Windows、TIA Portal V21、Openness 权限和本地 MCP。安装路径和服务版本见[桌面手册](https://github.com/Wangjiapeng0630/LogicForge-PLC/blob/v3.0.0-alpha.8/desktop/README.md)。第三方软件没有打包。
+本次更新命令行内核。源码内桌面和安装器仍标为 v2.2，已发布的稳定桌面版为 v2.1。可在 Node.js 22+ 上对已有快照做追踪、对照和提案。重新读取工程、编译或执行还需要 Windows、TIA Portal V21、Openness 权限和本地 MCP。安装路径和服务版本见[桌面手册](https://github.com/Wangjiapeng0630/LogicForge-PLC/blob/v3.0.0-alpha.8/desktop/README.md)。第三方软件没有打包。
+
+## alpha.9 跨块调用顺序与后写覆盖
+
+**先用虚构的两个 FC 做离线预演。** 只需 Node.js 22+。以下命令在便携包根目录执行。源码目录中将 `scripts/` 改为 `tiaxmz-tgdwjp/scripts/`。示例会清理临时结果。第二条命令使用自己的索引并保留结果。
+
+```powershell
+node scripts/agent-demo.cjs design-chain
+node scripts/agent.cjs design-chain ./baseline ./review
+```
+
+`design-chain` 读取一个现有的 LAD 快照，按站点和符号连接直接算术依赖，再按 OB1 中的调用顺序和块内网络顺序排列。它只处理 OB1 或从 OB1 无条件单次直调的 FC。最多 128 个候选，每个候选最多 160 次只读查询。末尾可加站名缩小范围。检查 `review/chains.json` 的 links、unresolved、eligible。先读后写只说明可能读到旧值，条件写不保证每次扫描都更新。遗漏的符号、别名、间接写、并发 OB 和跨站同步仍需另查。
+
+目前只有唯一符合“先计算百分比、同块跟随条件清零、后续另一 FC 无条件求和”的路径才会生成 `trial/`。它包含设计依据、计划、变量表、入口草稿和合成预演。无候选或存在歧义时会保留分析并返回 needs_input。五次激励是固定试验模板，预演不能充当运行记录。不会调用模型、修改工程或连接设备。
+
+### V18 副本实测
+
+在六站 V21 快照的 108 个输出候选中，71 个可以建模，37 个暂不能建模。找到 6 条直接数据依赖，其中 1 条符合试验模板。在同源的 V18 工程副本上核对原 OB1 和两个 FC 的相关网络。OB1 N8 先调用 FC8，FC8 N2 读合计计算百分比，N3 可能写零。OB1 N9 随后调用 FC9，FC9 N2 才更新合计。没有对完整工程做跨版本等价性证明。
+
+隔离副本用 FC92 计算 A，FC91 更新合计，FC93 再计算 B。A、B 各自保留清零网络。初始合计 1，分母固定为 8 + 2。原始计数器、通信和定时使能未接入。编译及保存重开复编均为 0 错误、0 警告。S7-PLCSIM V18 虚拟 1214C 运行一次，26 个变量在两次读取中一致，15 个锁存值与预演一致，实例已确认 STOP。
+
+| 扫描 | 合计实测 | A 先计算 | B 先求和 | 判别作用 |
+| --- | ---: | ---: | ---: | --- |
+| 1 | 2 | 10% | 20% | 首次分歧 |
+| 2 | 3 | 20% | 30% | 持续变化 |
+| 3 | 3 | 30% | 30% | 合计不变，无法区分顺序 |
+| 4 | 5 | 0% | 0% | 后写清零掩盖差异 |
+| 5 | 6 | 50% | 60% | 撤销清零后再次分歧 |
+
+第 1、2、5 次排除“两路均取本次合计”和“两路均取上次合计”。第 4 次排除“不清零”的对照。清零前的 30% 和 50% 是计算预期，未直接锁存。双读验证同一次运行的稳定结果，没有测扫描耗时。真实工程是否需要同一扫描更新，取决于业务采样点、通信分母新鲜度、计时使能、复位优先级及分母为零的处理。不能据此断定整线有故障或直接互换整个 FC。内核最高只给 L1 建议。
+
+### 复核 LF_Chain/v1
+
+1. 需要 Windows、PowerShell 7、TIA Portal V18、Openness 权限、匹配的 S7-PLCSIM V18 和专用工程副本。以下脚本仅处理本地文件。把可信的 V18 原始导出 `OB1.xml` 和按块号命名的两个 FC XML 放进 trial。只有已验证的 V18 FlgNet 结构、定时边界和接线布局可以提取。相同功能的另一种序列化也可能被拒绝。草稿保留本地导出的头部和注释，不要公开。
+2. 审核每一处差异，逐次批准副本和新仿真实例。检查 FC91–93 及 LF_Chain 的 26 个变量未被占用，检查 M400–491 的字节重叠、别名、保持区、其他 OB、通信和外设访问。确认批准范围后，受信任宿主只在新的隔离副本内导入，编译、保存、重开、复编，核对实际变量类型和地址。回读文件命名为 `read-LF_Add.xml`、`read-LF_ReadBefore.xml`、`read-LF_ReadAfter.xml` 及 `read-站点名 Main.xml`。
+3. 在开始会话前用 stage-sim 校验原始文件、三个测试块和 OB1。按[宿主流程](#第二步-宿主管理审批与采集)使用 openTrial。审批绑定计划、导出摘要、绑定关系、激励和一次性随机数。只接受本机内部 Softbus 上唯一新建的虚拟 1200。已确认工作区、实例、目标站点和仿真入口时，可直接使用本次会话的连接选项，无需展开证书详情。装载前仍要核对预览明确指向目标站的仿真模块。若实例不唯一、站点不符或出现其他连接路径，立即停止。不要安装证书或更改系统信任设置。禁止向实体 PLC 装载，禁止复用旧实例。读数异常仍需确认该实例已停止。运行中仅采集两次锁存表，成功后保留 capture.json 和 events.jsonl。verify-sim.ps1 会重新校验 XML 和读数，单独的 Node 校验只覆盖计划、设计、快照和监视记录。
+4. 本次实测使用专用本机宿主和人工核对。便携包只提供只读采集器源码，未发布窗口点击或装载控制。可用 `pwsh -File tools/build-chain-reader.ps1 -Output ./ChainTableReader.exe` 编译，需 Windows .NET Framework 4.x 编译器。采集宿主在后台执行 `ChainTableReader.exe <副本.ap18> <新的原始记录.tsv>` 两次，每次传入不同的新文件名并将标准输出返回给 collect。前台必须为默认路径的 V18 副本窗口，鼠标指向 LF_Chain 第一行 LF_Stamp 名称单元格，监视列已开启。仅支持本次验证过的网格布局。窗口、列、焦点变化或超时均须停止采集。该读取器不证明实例身份或 STOP 状态，文件摘要也不证明数据来源。
+
+```powershell
+$trial = './review/trial'
+# 原始导出就绪后生成待审草稿
+pwsh -File tools/chain-sim.ps1 -Folder $trial -Draft
+# 仅在副本已获批准并完成重开回读后
+pwsh -File tools/stage-sim.ps1 -Folder $trial
+# 本轮仿真停止并取得两份读数后，输出目录必须全新
+pwsh -File tools/verify-sim.ps1 -Plan "$trial/plan.json" -Capture "$trial/capture.json" -Exports $trial -Output ./checked
+```
 
 ## 从两份快照设计一次 V18 仿真试验
 
@@ -165,7 +211,7 @@ pwsh -NoProfile -File ./tools/verify-sim.ps1 -Plan ./plan.json -Capture ./captur
 
 - exports 放原始 FC 的 V18 Openness 导出（如 FC6.xml）和编译后回读的 read-LF_Ref.xml、read-LF_Mut.xml。脚本按计划将原网络的六个符号换成内部测试变量，只允许 FC92 的 NContact 改成 PContact，逐一比较完整 FlgNet。XML 结构或 UId 变化也会拒绝。此处不校验 OB1、其他网络、在线块或跨版本工程等价性。
 - plan.json 示例见下方。正常和故障各需一个受支持的 LAD 快照目录，路径相对计划文件。index 为各自 index.json 文件原始字节的 SHA-256 小写十六进制。先检查站点、网络、变量绑定和快照来源。inactive 列出在隔离测试中不生效、在快照模型中固定为假的其他布尔输入。
-- capture.json 由采集宿主保存。包含 source 为 `tia-v18-monitor`、transport 为 `PLCSIM Softbus`、与计划一致的 plc 和 instance、确认停止后的 stopped 为 true，以及 samples 数组。数组应是同一运行完成后两次独立读取的快照。采集宿主可对博图 LF_Proof 表的两份辅助功能文本分别调用 `require("./tiaxmz-tgdwjp/scripts/agent-sim.cjs").sample(tree)`，便携包去掉路径中的 tiaxmz-tgdwjp/。返回 time（UTC 时间）和 rows（带行号的 TagName、Address、MonitorValue 原始单元格行）。只支持本次测试的辅助功能文本格式，未提供独立桌面采集器。传入自制 JSON、改时间戳或重放旧记录都不能证明本次实际运行。每次实验要换新的正 DInt 完成标记并保留独立证据。
+- capture.json 由采集宿主保存。包含 source 为 `tia-v18-monitor`、transport 为 `PLCSIM Softbus`、与计划一致的 plc 和 instance、确认停止后的 stopped 为 true，以及 samples 数组。数组应是同一运行完成后两次独立读取的快照。采集宿主可对博图 LF_Proof 表的两份辅助功能文本分别调用 `require("./tiaxmz-tgdwjp/scripts/agent-sim.cjs").sample(tree)`，便携包去掉路径中的 tiaxmz-tgdwjp/。返回 time（UTC 时间）和 rows（带行号的 TagName、Address、MonitorValue 原始单元格行）。LF_Proof 只支持相应的辅助功能文本格式。新增的 LF_Chain 读取器仅用于跨块模板。传入自制 JSON、改时间戳或重放旧记录都不能证明本次实际运行。每次实验要换新的正 DInt 完成标记并保留独立证据。
 - 只回放记录时可用 `node tiaxmz-tgdwjp/scripts/agent.cjs verify-sim plan.json capture.json result-02`。该命令跳过 XML 对照。report.json 给出两份输入摘要、两组快照推算、实测与规则期望、首次分歧和反例。matched 只表示本窗口匹配，conflict 或输入不全均以非零退出。完整复核还应看到 networks.json 和联检 PASS。任何结果均不授予改写或装载权限。
 
 ```json

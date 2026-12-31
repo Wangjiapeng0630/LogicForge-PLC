@@ -9,7 +9,7 @@ const { sha } = require("./fault-map.cjs");
 const { session, local, version } = require("./agent-core.cjs");
 
 const { stimulus, render, fingerprint } = require("./agent-sim-plan.cjs");
-const layout = {
+const proofLayout = {
   Stamp: "D600",
   Scan: "D604",
   Signal: "608.0",
@@ -22,8 +22,8 @@ const layout = {
   Value_Mut: "D672",
 };
 for (let i = 1; i <= 5; i++) {
-  layout["A" + i] = "D" + (612 + i * 8);
-  layout["B" + i] = "D" + (616 + i * 8);
+  proofLayout["A" + i] = "D" + (612 + i * 8);
+  proofLayout["B" + i] = "D" + (616 + i * 8);
 }
 const cell =
   /\s(\d+):(TagName|Address|MonitorValue) Description: (\d+):(\d+)(?: Value: (.*))?$/;
@@ -49,9 +49,14 @@ function sample(tree) {
       .filter((l) => cell.test(l)),
   };
 }
-function parseTable({ rows }) {
+function parseTable({ rows }, profile) {
+  const chain = profile === "LF_Chain/v1" ? require("./agent-chain.cjs") : null;
+  const layout = chain?.layout ?? proofLayout,
+    count = Object.keys(layout).length;
   check(
-    Array.isArray(rows) && rows.length >= 60 && rows.length <= 63,
+    Array.isArray(rows) &&
+      rows.length >= count * 3 &&
+      rows.length <= count * 3 + 3,
     "监视表缺行或存在多余行",
   );
   const table = new Map();
@@ -71,7 +76,7 @@ function parseTable({ rows }) {
   const values = {};
   for (const [id, row] of table) {
     if (
-      id === "21" &&
+      id === String(count + 1) &&
       row.TagName === "IndentLevel=1;Text=" &&
       !row.Address &&
       !row.MonitorValue
@@ -89,8 +94,13 @@ function parseTable({ rows }) {
     if (layout[name].includes(".")) {
       check(v === "TRUE" || v === "FALSE", "布尔值不可读 " + name);
       values[name] = v === "TRUE";
-    } else if (dintTags.has(name)) {
+    } else if ((chain?.integers ?? dintTags).has(name)) {
       values[name] = parseDInt(v, name);
+      if (layout[name][0] === "W")
+        check(
+          values[name] >= -32768 && values[name] <= 32767,
+          "Int 超出范围 " + name,
+        );
     } else {
       check(
         typeof v === "string" &&
@@ -101,13 +111,14 @@ function parseTable({ rows }) {
       values[name] = Number(v);
     }
   }
-  check(Object.keys(values).length === 20, "LF_Proof 不完整");
+  check(Object.keys(values).length === count, "监视表不完整");
   return values;
 }
 function readPair(plan, capture) {
   const { samples } = capture;
-  const { rows } = stimulus(plan);
-  if (plan.profile === "LF_Proof/v2") {
+  const chain = plan.profile === "LF_Chain/v1";
+  const { rows } = chain ? plan.stimulus : stimulus(plan);
+  if (chain || plan.profile === "LF_Proof/v2") {
     check(
       typeof plan.runId === "string" &&
         /^[a-f0-9-]{36}$/.test(plan.runId) &&
@@ -140,7 +151,7 @@ function readPair(plan, capture) {
       Date.parse(samples[1].time) > Date.parse(samples[0].time),
     "需要同一次运行中先后两份读数",
   );
-  const [a, b] = samples.map(parseTable);
+  const [a, b] = samples.map((x) => parseTable(x, plan.profile));
   check(equal(a, b), "两次监视读数不一致");
   check(
     Number.isInteger(plan.stamp) &&
@@ -150,6 +161,22 @@ function readPair(plan, capture) {
       a.Scan === 5,
     "完成标记错误或扫描未完成",
   );
+  if (chain) {
+    const last = rows.at(-1);
+    check(
+      a.Before === a.A5 &&
+        a.After === a.B5 &&
+        a.Sum === a.T5 &&
+        a.Enable &&
+        a.Clear === last.clear &&
+        a.Left === last.left &&
+        a.Right === last.right &&
+        a.Accept === last.accept &&
+        a.Reject === last.reject,
+      "跨块测试终态不符",
+    );
+    return a;
+  }
   check(a.Value_Ref === a.A5 && a.Value_Mut === a.B5, "锁存末值不一致");
   check(
     a.Enable &&
@@ -164,9 +191,13 @@ function readPair(plan, capture) {
 }
 
 function verify(plan, capture) {
+  if (plan.profile === "LF_Chain/v1")
+    return require("./agent-chain.cjs").evaluate(plan, readPair(plan, capture));
   return evaluate(plan, readPair(plan, capture), "recorded");
 }
 function predict(plan) {
+  if (plan.profile === "LF_Chain/v1")
+    return require("./agent-chain.cjs").evaluate(plan);
   const { rows, fall, rise } = stimulus(plan);
   const values = {};
   for (const r of rows) {
@@ -349,7 +380,9 @@ function verifyFiles(file, record, output) {
   };
   const { data: plan, hash: planHash } = read(file),
     { data: capture, hash: captureHash } = read(record);
-  for (const k of ["normal", "fault"])
+  for (const k of plan.profile === "LF_Chain/v1"
+    ? ["normal"]
+    : ["normal", "fault"])
     plan[k].snapshot = fs.realpathSync.native(
       path.resolve(path.dirname(file), plan[k].snapshot),
     );
@@ -386,7 +419,9 @@ function verifyFiles(file, record, output) {
     failures,
     candidate:
       state === "matched"
-        ? out.fault.diagnoses[0].timing.candidate.description
+        ? plan.profile === "LF_Chain/v1"
+          ? out.proposal?.reason
+          : out.fault.diagnoses[0].timing.candidate.description
         : undefined,
     report,
   };

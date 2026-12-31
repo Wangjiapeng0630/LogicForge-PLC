@@ -505,4 +505,4 @@ function design(snapshot, output, { candidate, station } = {}) {
     witnesses: results.reduce((sum, r) => sum + (r.distinguished || 0), 0),
   };
 }
-module.exports = { design };
+module.exports = { design, discover, model };

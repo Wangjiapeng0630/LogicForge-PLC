@@ -1,4 +1,4 @@
-# Compare only the restricted StructuredText produced by the LF_Proof/v2 generator.
+# Compare only the restricted StructuredText produced by the LF_Proof/v2 and LF_Chain/v1 generators.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Plan,
@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $job = Get-Content -LiteralPath $Plan -Encoding utf8 -Raw | ConvertFrom-Json
-if ($job.profile -cne 'LF_Proof/v2' -or $job.plc -cnotmatch '^[A-Za-z][A-Za-z0-9_]{0,47}$') { throw 'Unsupported plan' }
+if ($job.profile -cnotin 'LF_Proof/v2','LF_Chain/v1' -or $job.plc -cnotmatch '^[A-Za-z][A-Za-z0-9_]{0,47}$') { throw 'Unsupported plan' }
 $entry = Join-Path $Exports ('read-' + $job.plc + ' Main.xml')
 $source = Join-Path (Split-Path -Parent (Get-Item -LiteralPath $Plan).FullName) 'bench.scl'
 if ((Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash -ne $job.sourceHash) { throw 'SCL digest changed' }

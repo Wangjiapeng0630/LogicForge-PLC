@@ -21,6 +21,34 @@ function openTrial(folder, prior) {
       "不支持的块",
     );
     const net = json(path.join(folder, "networks.json"));
+    if (plan.profile === "LF_Chain/v1") {
+      const producer = plan.binding.producer.block;
+      check(
+        /^FC[0-9]+$/.test(producer) &&
+          producer !== plan.block &&
+          net.state === "matched" &&
+          net.runId === plan.runId &&
+          net.profile === plan.profile &&
+          Object.keys(net.files).length === 7,
+        "未核验 V18 跨块路径",
+      );
+      for (const name of [
+        "OB1.xml",
+        producer + ".xml",
+        plan.block + ".xml",
+        "read-" + plan.plc + " Main.xml",
+        "read-LF_Add.xml",
+        "read-LF_ReadBefore.xml",
+        "read-LF_ReadAfter.xml",
+      ]) {
+        check(
+          sha(fs.readFileSync(path.join(folder, name))) ===
+            net.files[name]?.toLowerCase(),
+          "V18 回读已变化 " + name,
+        );
+      }
+      return net.files;
+    }
     check(
       net.state === "matched" &&
         net.block === plan.block &&
@@ -121,6 +149,7 @@ function openTrial(folder, prior) {
     );
   }
   const challenge = {
+    binding: plan.binding,
     designHash: plan.designHash,
     exportsAtReview,
     block: plan.block,
@@ -196,7 +225,7 @@ function openTrial(folder, prior) {
             clearTimeout(timer);
           }
           const s = sample(tree),
-            values = parseTable(s);
+            values = parseTable(s, plan.profile);
           check(
             values.Stamp === plan.stamp && values.Scan === 5,
             "标记或扫描数不符",

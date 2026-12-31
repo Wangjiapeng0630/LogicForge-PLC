@@ -387,6 +387,16 @@ async function main([cmd, file, target, flag, ...rest]) {
       process.exitCode = 1;
     return;
   }
+  if (cmd === "design-chain") {
+    check(
+      file && target && (!flag || !flag.startsWith("--")),
+      "design-chain <快照> <新目录> [PLC]",
+    );
+    const out = require("./agent-chain.cjs").prepare(file, target, flag);
+    console.log(JSON.stringify(out, null, 2));
+    if (out.state !== "preview") process.exitCode = 1;
+    return;
+  }
   if (cmd === "design-sim") {
     check(
       file && target && flag && !flag.startsWith("--"),
@@ -465,7 +475,7 @@ async function main([cmd, file, target, flag, ...rest]) {
       file &&
       target &&
       (!flag || flag === "--review"),
-    "design-tests <快照> <新目录> [PLC] | compare-tests <基线快照> <对照快照> <新目录> | design-sim <基线快照> <对照快照> <新目录> | plan-sim <配置.json> <新目录> | verify-sim <计划.json> <读数.json> <新结果目录> | consult <快照目录> | trace、diagnose 或 timing <快照目录> <问题> [PLC] | run 或 mimo <任务.json> <新结果目录> [--review] | capture <工程> <新目录> | compile-copy <工程> <新目录> | serve <任务.json>",
+    "design-tests <快照> <新目录> [PLC] | compare-tests <基线快照> <对照快照> <新目录> | design-chain <快照> <新目录> [PLC] | design-sim <基线快照> <对照快照> <新目录> | plan-sim <配置.json> <新目录> | verify-sim <计划.json> <读数.json> <新结果目录> | consult <快照目录> | trace、diagnose 或 timing <快照目录> <问题> [PLC] | run 或 mimo <任务.json> <新结果目录> [--review] | capture <工程> <新目录> | compile-copy <工程> <新目录> | serve <任务.json>",
   );
   const task = configure(file);
   check(

@@ -4,15 +4,17 @@
 
 **[Agent v3.0.0-alpha.8 预发布](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/tag/v3.0.0-alpha.8)** · [内核手册与实测范围](docs/AGENT-V3.md) · [稳定桌面版 v2.1](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/tag/v2.1)
 
-**这次更新让序匠从两份程序快照里找出更新沿差异，设计能区分两种行为的测试，再核对仿真读数。** 在一份隔离的 V18 工程副本上，PLCSIM 虚拟 1214C 的两条路径在第 2 次扫描首次分歧，10 个锁存值都与预演一致。[查看五次扫描的实测表](docs/AGENT-V3.md#alpha8-实测范围)。
+**开发版 alpha.9 能追查跨块读写顺序，并识别后续网络清零掩盖的差异。** 在 V18 隔离副本上，虚拟 1214C 的两个计算顺序有 3 次结果不同，另外 2 次分别受计数不变、清零影响。仅验证了这一类隔离路径。[查看五次扫描实测和限制](docs/AGENT-V3.md#v18-副本实测)。
 
-下载 [Agent 命令行包](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/download/v3.0.0-alpha.8/LogicForge-Agent-v3.0.0-alpha.8.zip) 并解压，使用 Node.js 22+ 运行虚构示例，无需博图、模型账号或联网。
+从当前源码运行 `node tiaxmz-tgdwjp/scripts/agent-demo.cjs design-chain` 可用虚构工程离线预演。
+
+下载 [alpha.8 命令行包](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/download/v3.0.0-alpha.8/LogicForge-Agent-v3.0.0-alpha.8.zip) 并解压，使用 Node.js 22+ 运行虚构示例，无需博图、模型账号或联网。
 
 ```powershell
 node scripts/agent-demo.cjs design-sim
 ```
 
-从仓库源码运行时使用 `node tiaxmz-tgdwjp/scripts/agent-demo.cjs design-sim`。演示只做离线预演。真实试验仅验证了单网络百分比更新沿，工程师逐次审批后由受信任的本机宿主操作博图与虚拟 CPU。发布包不含无人值守驱动、工程文件或桌面安装器。
+从仓库源码运行时使用 `node tiaxmz-tgdwjp/scripts/agent-demo.cjs design-sim`。此命令演示 alpha.8 的单网络百分比更新沿。真实试验需要工程师逐次审批，并由受信任的本机宿主操作博图和虚拟 CPU。发布包不含无人值守驱动、工程文件或桌面安装器。
 
 本次也包含[跨站追踪与故障诊断](docs/AGENT-V3.md#没有正常版本时怎么查)、[反例检验](docs/AGENT-V3.md#用反例区分故障假设)、[时序分析](docs/AGENT-V3.md#时序和状态诊断)及[双快照对照](docs/AGENT-V3.md#离线测试设计与双快照对照)。
 
