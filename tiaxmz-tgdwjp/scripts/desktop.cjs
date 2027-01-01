@@ -224,6 +224,8 @@ async function open(input, snapshot, cachedId, readOnly) {
   project = selected;
   emit("project", {
     readOnly: selected.readOnly,
+    snapshot,
+    snapshotHash: require("./fault-map.cjs").sha(fs.readFileSync(path.join(snapshot, "index.json"))),
     evidence: d.evidence,
     input,
     home,

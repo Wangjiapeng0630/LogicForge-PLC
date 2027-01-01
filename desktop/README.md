@@ -1,15 +1,73 @@
-# LogicForge·序匠 v2.2 预览 1 使用手册
+# LogicForge·序匠桌面使用手册 | Agent v3.0.0-alpha.10
 
 > AI 可以提出方案，但工程师保留决定权；自动化可以提高效率，但责任不能被自动化。
 
-初次使用可先打开内置六站示例。真实工程的依赖和权限另列，云端诊断或开发需要模型额度。
+本次预发布在 v2.2 预览 1 桌面基础上接入 Agent v3.0.0-alpha.10。首页显示「v2.2 · Agent α10」。历史安装器仍为 v2.1。需要 Agent 诊断时，请运行本版解压目录中的程序。
 
-[离线示例](#六站离线示例) · [只读采集](#只读采集与跨站追踪) · [一键安装](#一键安装) · [手动安装](#安装与配置) · [环境检测](#环境检测) · [开始使用](#开始使用) · [按故障现象修复](#按故障现象修复) · [新建程序](#新建程序) · [结果与回退](#结果与回退) · [故障排查](#故障排查) · [实测报告](benchmark-v2.0.md)
+[下载与校验](#下载与校验) · [本机 Agent](#本机-agent-诊断与历史复核) · [本轮测试报告](../docs/TEST-REPORT-alpha.10.md) · [六站离线示例](#六站离线示例) · [只读采集](#只读采集与跨站追踪) · [环境检测](#环境检测) · [故障排查](#故障排查) · [v2.1 安装](#一键安装) · [按现象修复](#按故障现象修复) · [新建程序](#新建程序) · [结果与回退](#结果与回退) · [早期六站报告](benchmark-v2.0.md)
+
+## 下载与校验
+
+下载 [Windows 桌面便携包](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/download/v3.0.0-alpha.10/LogicForge-Desktop-v3.0.0-alpha.10-Windows.zip) 和 [SHA256SUMS.txt](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/download/v3.0.0-alpha.10/SHA256SUMS.txt) 到同一目录，在该目录的 PowerShell 窗口运行以下命令。
+
+```powershell
+$file = 'LogicForge-Desktop-v3.0.0-alpha.10-Windows.zip'
+$hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+if ((Get-Content -LiteralPath SHA256SUMS.txt) -cnotcontains "$hash  $file") { throw 'SHA256 mismatch' }
+Expand-Archive -LiteralPath $file -DestinationPath .\LogicForge-alpha10
+```
+
+本包未签名，摘要用于核对下载内容。解压到新目录，保留 `skill`、`tools` 和 `demo`，运行 `LogicForge.exe`。不必覆盖旧安装或更新全局 Skill。
+
+| 使用场景 | 需要的环境 |
+|---|---|
+| 本机诊断、虚构示例、合成预演 | Windows、.NET 8 Desktop Runtime、Node.js 22+ 可从 PATH 启动 |
+| 复核 V18 历史记录 | 加上 Windows PowerShell 5.1、可信脚本执行权限、完整历史目录及计划引用的快照。复核时无需启动博图或 PLCSIM |
+| 重新采集或编译真实工程 | 另需 TIA Portal V21、Openness 权限和配置好的本地 MCP |
+| 原有云端诊断与开发 | 另需已登录的 MiMoCode、模型额度和工程数据授权。工程片段可能发给模型 |
+
+## 本机 Agent 诊断与历史复核
+
+在首页「序匠助手」右侧点 **Agent 诊断**。打开工程时，窗口沿用已选快照和站点。内置六站示例需先退出。请看窗口右上角的「本机分析 · 不调用模型」，此入口不需要发送云端聊天。
+
+### 第一次试用
+
+1. 点击「选择工程快照」，打开本版随包的 `demo/index.json`，站点填 `Demo`，问题填「Yield 晚一拍，清零后看不出差异」。这里选择的是已采集快照的索引，不接受 .ap18、.ap21 或向导的 project.json。
+2. 可先点「运行本机诊断」查看待补证据，随后添加 `demo/probes.json` 再运行。FC27 N1 读 Pieces，N2 可能清零，FC36 N1 随后写入 Pieces。两组样本中公式结果分别为 30 和 60。换成加法等解释与样本矛盾，交换加法的两个输入仍可得到相同结果。
+3. 点击「设计五次扫描试验」查看合成预演。这一功能要求唯一识别到先读后求和、百分比计算及后写清零路径。记录栏的「—」代表尚无读数。窗口仅在本机生成试验文件，不会装载或运行仿真。请勿将示例片段作为工程源码导入。
+
+![虚构快照的本机诊断和反例检验](../docs/images/agent-alpha10.png)
+
+### 复核已有记录
+
+1. **复查已有试验**时，可以直接点「选择已有试验并复核」，在可信的本机历史目录中选 `plan.json`。保留原有目录、绝对快照路径、试验入口、XML、采集数据、事件和设计文件。单独拷贝计划无法复核。
+2. **从故障出发**时，在窗口中选择已采集的 `index.json`。例如在相应工程中填写站点 `PLC_6` 和「良品率晚一拍，清零后看不出来」，点「运行本机诊断」。查看读写顺序和待补证据。可添加只含 `probes` 或 `sequence` 的 JSON 文件，按下方格式区分合成与实录样本。声明为实录也只代表输入方声明。
+3. 唯一定位到目标后，选匹配的历史计划。桌面核对站点、变量、快照和原诊断摘要。跨块记录还核对读写路径。更换输入会清空旧结果。表中蓝绿色表示两路读数不同且该项符合预期，浅红色表示与该路预期不符。反例只针对列出的解释和已有样本，不能直接判定现场故障。
+4. 「打开证据目录」查看 `diagnosis.json` 或 `verification.json`。结果保存在 `%USERPROFILE%\.local\share\tia-desk\agent-runs\run-*`，可能含程序片段、站名和问题描述，分享前请脱敏。
+
+| 结果 | 如何理解与处理 |
+|---|---|
+| 历史记录复核相符 | 仅在该试验输入与隔离范围内，读数、计划、导出和事件相符。另核对采集来源和停止状态 |
+| 部分复核 | 旧记录缺审批时的 XML 摘要。保留重算结果，不给修改提案 |
+| 记录与预演冲突 | 对照浅红色单元格和失败原因，核对信号、写入时点与清零条件 |
+| 没有通过核验 | 检查路径、站点、变量、计划摘要、双读、STOP 和脚本权限。请使用原始文件，不要手改摘要 |
+
+若只想看示例，请使用合成预演。压缩包不提供可通过历史核验的仿真录制。公开的[测试报告](../docs/TEST-REPORT-alpha.10.md)只含脱敏摘要。
+
+### 使用自己的观测样本
+
+单指令样本的格式如下。输入键需换成对应指令的实际变量名，数值分别表示写入瞬间的直接输入、指令结果与业务期望。时序样本见[内核手册](../docs/AGENT-V3.md)。
+
+```json
+{"probes":{"source":"synthetic","rows":[{"inputs":{"Reject":2,"Accept":8,"Pieces":3},"observed":30,"expected":30}]}}
+```
+
+「设计五次扫描试验」只在支持的跨块路径唯一时启用，仅生成本地试验文件和预期值。桌面无装载、运行和写入入口。真实仿真须由工程师另行审批和受控宿主执行，审批不可跨轮复用。没有双读、停止和回读证据时不能判为验证通过。
 
 ## 六站离线示例
 
-1. 准备 Windows、.NET 8 Desktop Runtime、已加入 PATH 的 Node.js 22+。下载 [v2.2 预览 1 便携包](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/download/v2.2.0-preview.1/LogicForge-Desktop-v2.2.0-preview.1-Windows.zip) 和 [SHA256SUMS.txt](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/download/v2.2.0-preview.1/SHA256SUMS.txt)。在下载目录运行 `Get-FileHash .\LogicForge-Desktop-v2.2.0-preview.1-Windows.zip -Algorithm SHA256`，与校验文件中的同名条目比对。程序未签名。
-2. 解压到独立目录，运行 `LogicForge.exe`。点首页「体验六站示例」。无需安装 Skill、博图或 MCP，环境检测中这些项目待查不影响示例。示例不会调用模型。
+1. 按[下载与校验](#下载与校验)准备好 alpha.10 桌面包。
+2. 运行 `LogicForge.exe`。点首页「体验六站示例」。无需安装 Skill、博图或 MCP，环境检测中这些项目待查不影响示例。示例不会调用模型。
 3. 点「追踪入库数量」。示例看板 PLC_6 的 `%MW20` 有一条跨站写入候选，来自 PLC_5 FC2 N1。点「PLC_5 · 入库合计」继续追到 FC1 N1 的两路相加。点击网络行可展开源码片段。
 4. 回到工程概览，点「拆解剩余任务」查看两层计算，或点「查看五条通信」查看五个上报网络。也可选站后键入变量、地址、网络或程序块。
 5. 点「退出示例」返回首页。示例不写入工程历史或记忆，进入示例前的首页草稿会恢复。退出后才可打开真实工程。

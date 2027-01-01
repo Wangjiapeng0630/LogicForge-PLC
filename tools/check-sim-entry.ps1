@@ -30,7 +30,9 @@ try {
     $stream.Dispose()
 }
 $ob = $doc.Document.'SW.Blocks.OB'
-if ($ob.AttributeList.Number -ne 1 -or $ob.AttributeList.Name -cne ($job.plc + ' Main') -or
+if ($doc.Document.Engineering.version -cne 'V18' -or
+    @($doc.SelectNodes('/Document/*[starts-with(name(), "SW.")]')).Count -ne 1 -or
+    $ob.AttributeList.Number -ne 1 -or $ob.AttributeList.Name -cne ($job.plc + ' Main') -or
     $ob.AttributeList.ProgrammingLanguage -cne 'SCL' -or @($ob.ObjectList.'SW.Blocks.CompileUnit').Count -ne 1) { throw 'Invalid OB1' }
 $parts = foreach ($node in $ob.ObjectList.'SW.Blocks.CompileUnit'.AttributeList.NetworkSource.StructuredText.ChildNodes) {
     switch -CaseSensitive ($node.LocalName) {

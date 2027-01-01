@@ -435,7 +435,7 @@ function evaluate(plan, values) {
     };
   return result;
 }
-function prepare(snapshot, output, station) {
+function prepare(snapshot, output, station, target) {
   const a = open({ snapshot, mode: "diagnose" }),
     analysis = analyze(a, station);
   a.guard();
@@ -448,14 +448,15 @@ function prepare(snapshot, output, station) {
     links: analysis.links.length,
     eligible: analysis.eligible.length,
   };
-  if (analysis.eligible.length !== 1)
+  const candidates = analysis.eligible.filter(({ binding }) => !target || binding.term === target);
+  if (candidates.length !== 1)
     return {
       state: "needs_input",
       dir,
       ...coverage,
       reason: "需要一条可隔离的先读后加和、百分比与清零路径",
     };
-  const design = analysis.eligible[0],
+  const design = candidates[0],
     b = design.binding;
   const plan = {
     profile,
@@ -488,4 +489,4 @@ function prepare(snapshot, output, station) {
     scans: preview.scans,
   };
 }
-module.exports = { prepare, evaluate, render, profile, layout, integers, tags };
+module.exports = { analyze, prepare, evaluate, render, profile, layout, integers, tags };

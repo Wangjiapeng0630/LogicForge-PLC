@@ -44,7 +44,8 @@ public partial class MainWindow
         // Keep the station rack visible on short displays, even with a multiline draft.
         bool compact = Shell.ActualHeight < 786;
         ContentArea.Margin = compact ? new Thickness(28, 9, 28, 10) : new Thickness(28, 18, 28, 16);
-        bool inline = compact && (Output.Visibility != Visibility.Visible || Shell.ActualWidth >= 1100);
+        bool inline = compact && (Output.Visibility != Visibility.Visible || Shell.ActualWidth >= 1240);
+        Model.Visibility = compact && Shell.ActualWidth < 1100 ? Visibility.Collapsed : Visibility.Visible;
         Grid.SetRow(QuickActions, inline ? 0 : 1);
         Grid.SetColumn(QuickActions, inline ? 1 : 0);
         Grid.SetColumnSpan(QuickActions, inline ? 1 : 3);

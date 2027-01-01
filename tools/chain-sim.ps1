@@ -1,14 +1,14 @@
-# PowerShell 7. Offline XML preparation and verification. Never opens a PLC connection.
+# PowerShell 5.1 / 7. Offline XML preparation and verification. Never opens a PLC connection.
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$Folder,[switch]$Draft)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 $Folder=(Get-Item -LiteralPath $Folder).FullName
 $plan=Join-Path $Folder 'plan.json'
-$p=Get-Content $plan -Raw -Encoding utf8 |ConvertFrom-Json
+$p=Get-Content -LiteralPath $plan -Raw -Encoding utf8 |ConvertFrom-Json
 $b=$p.binding
 if($p.profile -cne 'LF_Chain/v1' -or $p.plc -cnotmatch '^[A-Za-z][A-Za-z_0-9]{0,47}$' -or $b.producer.block -cnotmatch '^FC\d+$' -or $b.consumer.block -cnotmatch '^FC\d+$' -or $b.consumer.obNetwork -ge $b.producer.obNetwork -or $b.overwrite.network -le $b.consumer.network -or
- (Get-FileHash "$Folder/design.json").Hash -ne $p.designHash -or (Get-FileHash "$Folder/bench.scl").Hash -ne $p.sourceHash){throw 'Chain plan mismatch'}
+ (Get-FileHash -LiteralPath "$Folder/design.json").Hash -ne $p.designHash -or (Get-FileHash -LiteralPath "$Folder/bench.scl").Hash -ne $p.sourceHash){throw 'Chain plan mismatch'}
 $hashes=[ordered]@{}
 function Read-Block([string]$file,[string]$kind,[string]$name,[int]$number) {
  $settings=[Xml.XmlReaderSettings]::new()
@@ -39,7 +39,10 @@ function Get-Net($block,[int]$n){
 function Assert-Shape($net,$expected){
  $clone=$net.CloneNode($true)
  foreach($c in $clone.SelectNodes('.//*[@Name and (local-name()="Component" or local-name()="CallInfo")]')){$c.SetAttribute('Name','X')}
- $digest=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($clone.OuterXml)))
+ $sha=[Security.Cryptography.SHA256]::Create()
+ try {
+  $digest=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($clone.OuterXml))).Replace('-','')
+ } finally { $sha.Dispose() }
  if($digest -cne $expected){throw "Unsupported V18 wiring $digest"}
 }
 function Set-Boundary($net,[int]$uid,[string]$expected,[string]$replacement){

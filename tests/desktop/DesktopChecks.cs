@@ -51,7 +51,17 @@ static class DesktopChecks
             Emit(new { type = "idle", loaded = true });
         }
 
+        var agent = new AgentWindow();
+        Check(((Button)agent.FindName("Verify")).IsEnabled &&
+            !((Button)agent.FindName("Diagnose")).IsEnabled &&
+            !((Button)agent.FindName("Design")).IsEnabled, "Historical review without a live project");
+        var pinned = new AgentWindow(@"C:\test\index.json", "digest", "PLC_6", "良品率");
+        var station = (TextBox)pinned.FindName("Station");
+        Check(station.IsReadOnly && station.Text == "PLC_6" &&
+            !((Button)pinned.FindName("PickIndex")).IsEnabled &&
+            ((TextBox)pinned.FindName("Goal")).Text == "良品率", "Pinned offline snapshot and station");
         Layout(1200, 805);
+        Check(Get<Button>("LaunchAgent").IsEnabled, "Agent unavailable at startup");
         Check(Get<Border>("Landing").Visibility == Visibility.Visible, "Empty project");
         Get<TextBox>("Prompt").Text = "保留首页草稿";
         Emit(new
@@ -61,7 +71,8 @@ static class DesktopChecks
         });
         Emit(new { type = "idle", loaded = true });
         Layout(window.MinWidth, window.MinHeight);
-        Check(Get<Button>("LeaveSample").Visibility == Visibility.Visible &&
+        Check(Get<Button>("LaunchAgent").Visibility == Visibility.Collapsed &&
+            Get<Button>("LeaveSample").Visibility == Visibility.Visible &&
             Get<Button>("MemoryButton").Visibility == Visibility.Collapsed &&
             Get<Button>("Compare").Visibility == Visibility.Collapsed &&
             Get<StackPanel>("SampleActions").Visibility == Visibility.Visible &&
@@ -96,6 +107,7 @@ static class DesktopChecks
         Get<RadioButton>("Develop").IsChecked = true;
         Check(Get<TextBlock>("Status").Text.Contains("PLC_2"), "Development station changed after reorder");
         Call("SetBusy", false);
+        Check(!Get<Button>("LaunchAgent").IsEnabled, "Conflicting Agent action");
         Call("MoveStation", Card(1), 4);
         Check((string)Card(1).Tag == "PLC_2" && !Get<Button>("RestoreOrder").IsEnabled, "Reorder while busy");
 
@@ -104,6 +116,7 @@ static class DesktopChecks
         Check(Get<RadioButton>("Lookup").IsChecked == true && !Get<RadioButton>("Repair").IsEnabled &&
             !Get<RadioButton>("ReadOnly").IsEnabled && !Get<RadioButton>("Develop").IsEnabled,
             "Read-only snapshot exposed cloud actions");
+        Check(Get<Button>("LaunchAgent").IsEnabled && Get<Button>("LaunchAgent").Visibility == Visibility.Visible, "Offline Agent unavailable");
         Check(Get<TextBlock>("Build").Text.Contains("未编译"), "Missing evidence should never report compilation");
         Check(!window.IsLoaded, "Unexpected desktop startup");
         Console.WriteLine("PASS desktop layout, station ordering, focus and read-only controls");

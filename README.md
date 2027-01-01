@@ -2,31 +2,38 @@
 
 > AI 可以提出方案，但工程师保留决定权；自动化可以提高效率，但责任不能被自动化。
 
-**[桌面 v2.2 预览 1](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/tag/v2.2.0-preview.1)** · **[Agent v3.0.0-alpha.9 预发布](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/tag/v3.0.0-alpha.9)** · [内核手册与实测范围](docs/AGENT-V3.md) · [稳定桌面版 v2.1](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/tag/v2.1)
+**[Agent v3.0.0-alpha.10 预发布](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/tag/v3.0.0-alpha.10)** · [Windows 桌面便携包](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/download/v3.0.0-alpha.10/LogicForge-Desktop-v3.0.0-alpha.10-Windows.zip) · [命令行包](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/download/v3.0.0-alpha.10/LogicForge-Agent-v3.0.0-alpha.10.zip) · [SHA-256](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/download/v3.0.0-alpha.10/SHA256SUMS.txt) · [稳定版 v2.1](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/tag/v2.1)
 
-## 在桌面试用六站包装线
+## 从“良品率晚一拍”追到程序块
 
-[下载 Windows 便携包](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/download/v2.2.0-preview.1/LogicForge-Desktop-v2.2.0-preview.1-Windows.zip) · [校验文件](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/download/v2.2.0-preview.1/SHA256SUMS.txt) · [示例步骤与使用手册](desktop/README.md#六站离线示例)
+新版桌面的 **Agent 诊断** 可以读取已有工程快照，沿 OB1 调用顺序查找写入点，用观测样本排除部分故障假设。已有受支持的 PLCSIM V18 试验记录时，还可以逐次比较预期和读数，检查审批、回读和停止记录。这个入口在本机运行，不调用 MiMo，也不连接 PLC。
 
-准备 Windows、.NET 8 Desktop Runtime 和 Node.js 22+，校验并解压后运行 `LogicForge.exe`。在首页点 **体验六站示例 → 追踪入库数量 → PLC_5 · 入库合计**，从看板读数的候选来源查到两条线的求和网络。示例无需博图、MCP、模型账号或工程文件。
+![Agent v3.0.0-alpha.10 桌面诊断虚构站 Demo 的 Yield，显示跨块读写顺序与反例](docs/images/agent-alpha10.png)
 
-![桌面 v2.2 预览 1 的六站示例和三个查询入口](docs/images/desktop-sample.png)
+### 用随包示例试一次
 
-六站示例使用内存中的虚构程序片段，只能本机查询，没有编译或运行记录。退出示例后，可对自己的 V21 工程使用[只读采集与跨站追踪](desktop/README.md#只读采集与跨站追踪)。真实工程需要另行配置博图与 MCP。预览包未签名，请解压到新目录，稳定版安装器仍为 v2.1。
+1. 准备 Windows、.NET 8 Desktop Runtime 和 PATH 中的 Node.js 22+。下载上方 **Windows 桌面便携包**，按[手册](desktop/README.md#下载与校验)核对摘要。解压到独立目录，运行 `LogicForge.exe`。本包未签名。
+2. 在首页「序匠助手」右侧点 **Agent 诊断**。选择 `demo/index.json`，站点填 `Demo`，输入「Yield 晚一拍，清零后看不出差异」。添加同目录的 `probes.json`，点 **运行本机诊断**。
+3. 查看 FC27 N1 读取合计、N2 条件清零，随后 FC36 N1 更新合计。两条合成样本可排除部分算式错误，但无法判定扫描时序。点「设计五次扫描试验」可查看预期值，记录列保留为空。
 
-## Agent v3.0.0-alpha.9 命令行
+**示例无需博图、模型账号或联网。** 它只含虚构片段。真实试验资料不随包发布。alpha.10 复核了三轮历史记录，两轮相符，一轮缺少审批时的 XML 摘要。没有新增仿真或实机测试。
 
-**alpha.9 能追查跨块读写顺序，并识别后续网络清零掩盖的差异。** 在 V18 隔离副本上，虚拟 1214C 的两个计算顺序有 3 次结果不同，另外 2 次分别受计数不变、清零影响。仅验证了这一类隔离路径。[查看五次扫描实测和限制](docs/AGENT-V3.md#v18-副本实测)。
+[使用手册](desktop/README.md#本机-agent-诊断与历史复核) · [测试报告与五次扫描对照](docs/TEST-REPORT-alpha.10.md) · [Agent 内核手册](docs/AGENT-V3.md) · [更新记录](CHANGELOG.md)
 
-下载 [alpha.9 命令行包](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/download/v3.0.0-alpha.9/LogicForge-Agent-v3.0.0-alpha.9.zip) 并解压，使用 Node.js 22+ 运行虚构示例，无需博图、模型账号或联网。
+### 命令行入口
+
+解压[命令行包](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/download/v3.0.0-alpha.10/LogicForge-Agent-v3.0.0-alpha.10.zip)，使用 Node.js 22+ 在包根目录运行以下命令。
 
 ```powershell
+node scripts/agent.cjs diagnose ./demo "Yield 晚一拍" Demo
 node scripts/agent-demo.cjs design-chain
 ```
 
-从仓库源码运行时使用 `node tiaxmz-tgdwjp/scripts/agent-demo.cjs design-chain`。此命令演示 alpha.9 的跨块调用顺序与清零覆盖。真实试验需要工程师逐次审批，并由受信任的本机宿主操作博图和虚拟 CPU。发布包不含无人值守驱动、工程文件或桌面安装器。
+第一条命令分析随包快照，第二条以合成输入演示读写顺序与清零。使用源码时，可直接在仓库根目录运行 `node tiaxmz-tgdwjp/scripts/agent-demo.cjs design-chain`。试验设计只覆盖特定路径，实际仿真需工程师逐次审批，由受信任的本机宿主执行。包内没有无人值守驱动。
 
-本次也包含[跨站追踪与故障诊断](docs/AGENT-V3.md#没有正常版本时怎么查)、[反例检验](docs/AGENT-V3.md#用反例区分故障假设)、[时序分析](docs/AGENT-V3.md#时序和状态诊断)及[双快照对照](docs/AGENT-V3.md#离线测试设计与双快照对照)。
+### 桌面内置的六站示例
+
+桌面沿用 v2.2 预览 1 的六站示例。在首页点 **体验六站示例 → 追踪入库数量 → PLC_5 · 入库合计**，查看从看板追到两条线的计数网络。[示例步骤](desktop/README.md#六站离线示例) · [旧版六站界面](docs/images/desktop-sample.png)。要使用 Agent 诊断请先退出内置示例。
 
 ## 稳定桌面版
 
@@ -38,7 +45,7 @@ node scripts/agent-demo.cjs design-chain
 
 首次安装请先核对 [SHA256SUMS.txt](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/download/v2.1/SHA256SUMS.txt)。安装器未签名，按当前 Windows 用户安装应用，默认勾选全局 Skill 和桌面快捷方式。更新前请关闭旧版。第三方运行环境需自行准备。详见[安装与回退](desktop/README.md#一键安装)。
 
-## 先选入口
+## v2.1 稳定版入口
 
 | 你要做什么 | 下载和启动 | 结果 |
 |---|---|---|
@@ -47,7 +54,7 @@ node scripts/agent-demo.cjs design-chain
 | 从图片、Excel、PDF、Word 或文字整理 IO 点 | [IO 离线包](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/download/v2.1/LogicForge-IO-v2.1.zip) 解压后双击 `wizard/index.html`，[试用 IO 识别](#先试-io-识别) | 浏览器离线导出 `project.json`，再交给 Agent |
 | 先看软件能做什么 | [离线图文手册和报告](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/download/v2.1/LogicForge-v2.1-Guide.html)，下载后用浏览器打开 | 可离线阅读和打印 |
 
-桌面端需 .NET 8 Desktop Runtime、Node.js 22+、TIA Portal V21、Openness 权限和本地 TiaMcpServer。AI 功能还需要已登录的 MiMoCode 与可用的模型额度。工程片段会发送到云端，先核对资料授权。项目不提供第三方软件、账号或许可证。
+通过桌面端采集真实工程需 .NET 8 Desktop Runtime、Node.js 22+、TIA Portal V21、Openness 权限和本地 TiaMcpServer。云端 AI 功能还需要已登录的 MiMoCode 与可用的模型额度。工程片段会发送到云端，先核对资料授权。项目不提供第三方软件、账号或许可证。
 
 ## 桌面端的执行边界
 

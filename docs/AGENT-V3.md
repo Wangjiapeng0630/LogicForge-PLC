@@ -1,8 +1,23 @@
-# LogicForge·序匠 | Agent 内核 v3.0.0-alpha.9 开发版
+# LogicForge·序匠 | Agent 内核 v3.0.0-alpha.10 预发布
 
 > AI 可以提出方案，但工程师保留决定权；自动化可以提高效率，但责任不能被自动化。
 
-本次更新命令行内核。源码内桌面和安装器仍标为 v2.2，已发布的稳定桌面版为 v2.1。可在 Node.js 22+ 上对已有快照做追踪、对照和提案。重新读取工程、编译或执行还需要 Windows、TIA Portal V21、Openness 权限和本地 MCP。安装路径和服务版本见[桌面手册](https://github.com/Wangjiapeng0630/LogicForge-PLC/blob/v3.0.0-alpha.8/desktop/README.md)。第三方软件没有打包。
+[桌面包](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/download/v3.0.0-alpha.10/LogicForge-Desktop-v3.0.0-alpha.10-Windows.zip) · [命令行包](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/download/v3.0.0-alpha.10/LogicForge-Agent-v3.0.0-alpha.10.zip) · [测试报告](TEST-REPORT-alpha.10.md) · [校验文件](https://github.com/Wangjiapeng0630/LogicForge-PLC/releases/download/v3.0.0-alpha.10/SHA256SUMS.txt)
+
+本次将内核接入桌面端。源码内桌面和安装器仍标为 v2.2，已发布的稳定桌面版为 v2.1。可在 Node.js 22+ 上对已有快照做追踪、对照和提案。重新读取工程、编译或执行还需要 Windows、TIA Portal V21、Openness 权限和本地 MCP。安装路径和服务版本见[桌面手册](../desktop/README.md)。第三方软件没有打包。
+
+## alpha.10 桌面接入与历史证据
+
+[桌面使用方法](../desktop/README.md#本机-agent-诊断与历史复核) · 从源码可运行 `dotnet run --project desktop/LogicForge.csproj -c Release`，需 .NET 8 SDK。独立进程 `desk-agent.cjs` 从标准输入接收一次 JSON 请求。仅处理本机诊断、生成合成预演、复核历史记录三种操作，不透传任意命令、模型或 MCP 请求。桌面退出或任务超时会终止该子进程。
+
+- 诊断沿用 `agent-core` 的证据和反例规则，同时查找 OB1 读写顺序。输入有歧义或依赖不足时保留待核对项。若已有唯一目标，复核记录可关联诊断文件摘要、问题、站点和变量。独立选择记录时仅复核该次试验。
+- 复核支持 `LF_Proof/v2` 和 `LF_Chain/v1`。从本机快照、试验设计、测试入口和两次原始读数重新计算。逐项比较计划标识、历史实例名单、审批与 STOP 事件顺序、V18 源网络及重开导出的 XML。不依赖上一次的结论文件。部分早期记录缺少审批时的 XML 摘要，只给部分复核，撤下修改提案。文件一致性不能代替独立来源认证。
+- 本轮仅在 WPF 中复核已有记录。alpha.6 的两次读数可重算，审批摘要缺失。alpha.8 的触发沿试验首次分歧在第 2 次。alpha.9 的跨块试验在第 1、2、5 次区分了读写先后，第 3 次合计不变，第 4 次清零后均为 0。后两轮导出和事件记录相符。分析用的是升级后的 V21 快照，V18 证据来自隔离试验的历史导出。没有新增副本、装载或仿真。结果不涵盖整线时序、实际通信、传感器、定时器延迟或硬件运行。
+- 运行 `npm test -- --full --windows` 可检查离线用例、窗口和隔离安装。仓库只提供虚构测试数据，不分发比赛工程或采集目录。
+
+### 用预发布包复现
+
+两个包的 `demo/` 均由虚构程序生成。桌面操作见[第一次试用](../desktop/README.md#第一次试用)。命令行包在解压目录执行 `node scripts/agent.cjs diagnose ./demo "Yield 晚一拍" Demo`。下文的 `scripts/` 指命令行包，桌面包的脚本在 `skill/scripts/`，源码脚本在 `tiaxmz-tgdwjp/scripts/`。本文中的宿主工具面向开发者，需使用命令行包或源码。Windows 用户如遇到历史复核脚本权限问题，请联系管理员核实执行策略和文件来源。
 
 ## alpha.9 跨块调用顺序与后写覆盖
 
@@ -390,6 +405,10 @@ node $agent run D:\Review\task.json D:\Review\result-1
 - 在另一份同源练习副本上对照指定正常版本，找出 2 个块的 3 处网络差异。生成的候选全文与参考版对应块一致。另用给定的结构化计划预览了新 DB、FC 和 OB1 调用。这些候选没有在博图中导入或编译。
 - 模型选工具及批准后的写入流程经过模拟验证。尚待验证真实模型的无参考故障定位、其他工程样本和真实副本上的完整审批执行。未做现场 PLC 测试。
 
+## 从提交构建预发布包
+
+使用 Windows、PowerShell 7、Git、Node.js 22+ 与 .NET 8 SDK。在已检出可信版本的仓库根目录运行 `pwsh -NoProfile -File tools/build-agent.ps1 -Output dist/agent-alpha10`。请指定新目录。脚本只读取 HEAD 已跟踪内容，在独立临时目录构建桌面包和命令行包，并输出两份手册、测试报告和 SHA256SUMS.txt。示例由 agent-demo 的虚构片段生成。脚本不会发布到 GitHub。
+
 ## 自动验证
 
-在源码仓库用 `node --test tests/agent.test.cjs tests/diagnosis.test.cjs tests/hypotheses.test.cjs tests/timing.test.cjs` 验证内核，用 `npm test -- --full --windows` 执行全套回归。测试不发送模型请求，审批与导入测试使用模拟服务。
+在源码仓库用 `node --test tests/agent.test.cjs tests/diagnosis.test.cjs tests/hypotheses.test.cjs tests/timing.test.cjs` 验证内核，用 `npm test -- --full --windows` 执行全套回归。测试不发送模型请求，审批与导入测试使用模拟服务。用 `node --test tests/chain.test.cjs` 单独检查桌面传输、关联诊断和跨块试验。

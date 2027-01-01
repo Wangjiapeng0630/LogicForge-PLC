@@ -14,7 +14,7 @@ using Microsoft.Win32;
 namespace LogicForge;
 public partial class MainWindow : Window
 {
-    public const string DesktopTitle = "LogicForge·序匠  ·  v2.2 预览 1";
+    public const string DesktopTitle = "LogicForge·序匠  ·  v2.2 预览 1  ·  Agent v3.0 α10";
     readonly Process engine = new();
     bool offlineRead, busy, asking, loaded, locked, exiting;
     readonly System.Collections.Generic.HashSet<string> evidencePages = new();
@@ -171,6 +171,8 @@ public partial class MainWindow : Window
     {
         if (!available && sampleMode) ResetSample();
         ShowProjectState(available);
+        LaunchAgent.Visibility = sampleMode ? Visibility.Collapsed : Visibility.Visible;
+        LaunchAgent.IsEnabled = true;
         LaunchSample.IsEnabled = LeaveSample.IsEnabled = SampleActions.IsEnabled = true;
         RestoreOrder.IsEnabled = true;
         Compare.IsEnabled = !locked && !sampleMode;
@@ -192,7 +194,7 @@ public partial class MainWindow : Window
     }
     void SetBusy(bool isAsk)
     {
-        LaunchSample.IsEnabled = LeaveSample.IsEnabled = SampleActions.IsEnabled = false;
+        LaunchAgent.IsEnabled = LaunchSample.IsEnabled = LeaveSample.IsEnabled = SampleActions.IsEnabled = false;
         RestoreOrder.IsEnabled = Compare.IsEnabled = MemoryButton.IsEnabled = false;
         busy = true; asking = isAsk;
         Catalog.IsEnabled = Transfers.IsEnabled = Recent.IsEnabled = ReadSample.IsEnabled = Browse.IsEnabled = Stations.IsEnabled = All.IsEnabled = FocusChip.IsEnabled = Presets.IsEnabled = DeepRead.IsEnabled = Select.IsEnabled = NewChat.IsEnabled = ReadOnly.IsEnabled = Lookup.IsEnabled = Develop.IsEnabled = Repair.IsEnabled = false;
@@ -293,6 +295,8 @@ public partial class MainWindow : Window
                 break;
             case "sampleClosed": ResetSample(); break;
             case "project":
+                snapshotIndex = Path.Combine(S(e, "snapshot"), "index.json");
+                snapshotHash = S(e, "snapshotHash");
                 sampleMode = e.TryGetProperty("sample", out var isSample) && isSample.GetBoolean();
                 offlineRead = sampleMode || e.TryGetProperty("readOnly", out var ro) && ro.GetBoolean();
                 if (sampleMode) BeginSample(e);

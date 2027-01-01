@@ -1,0 +1,9 @@
+{
+  "probes": {
+    "source": "synthetic",
+    "rows": [
+      { "inputs": { "Reject": 2, "Accept": 8, "Pieces": 3 }, "observed": 30, "expected": 30 },
+      { "inputs": { "Reject": 3, "Accept": 7, "Pieces": 6 }, "observed": 60, "expected": 60 }
+    ]
+  }
+}

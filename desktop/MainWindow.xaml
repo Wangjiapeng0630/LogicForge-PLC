@@ -30,7 +30,7 @@
       <Path Fill="White" Width="22" Height="21" Stretch="Uniform" Data="M1 2 H22 V6 H1 Z M1 10 H5 V14 H1 Z M9 10 H13 V22 H9 Z M17 10 H22 V14 H17 Z"/>
      </Border>
      <TextBlock FontSize="19" VerticalAlignment="Center" FontWeight="Bold" Margin="11,0,8,0">LogicForge · 序匠</TextBlock>
-     <TextBlock x:Name="VersionText" FontFamily="Segoe UI Semibold" Foreground="#6D81A0" FontSize="12" VerticalAlignment="Center">v2.2 预览 1</TextBlock>
+     <TextBlock x:Name="VersionText" FontFamily="Segoe UI Semibold" Foreground="#6D81A0" FontSize="12" VerticalAlignment="Center">v2.2  ·  Agent α10</TextBlock>
     </StackPanel>
     <Border Style="{StaticResource Rail}" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True">
      <Grid>
@@ -206,6 +206,9 @@
      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
      <DockPanel Grid.Column="2" LastChildFill="False">
+     <Button x:Name="LaunchAgent" DockPanel.Dock="Right" Style="{StaticResource Secondary}" Padding="10,5" Margin="7,0,0,0" FontSize="13" Click="OpenAgent" Foreground="#155AC6" ToolTip="本机诊断、反例检验与 PLCSIM 记录复核，不调用模型">
+      <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Glyph}" Data="{StaticResource PulseIcon}"/><TextBlock Text="Agent 诊断"/></StackPanel>
+     </Button>
      <Button x:Name="NewChat" Visibility="Collapsed" DockPanel.Dock="Right" Click="NewSession" FontSize="13" Padding="9,4"><StackPanel Orientation="Horizontal"><Path Style="{StaticResource Glyph}" Data="M12,2 V22 M2,12 H22" Width="13" Height="13"/><TextBlock>新建会话</TextBlock></StackPanel></Button>
      <Button x:Name="MemoryButton" Visibility="Collapsed" DockPanel.Dock="Right" Click="OpenMemory" Padding="10,4" Margin="0,0,8,0" FontSize="13" Foreground="#155AC6" Background="#EEF5FF" Content="工程记忆"/>
      <Button x:Name="Output" Click="ShowResult" Visibility="Collapsed" DockPanel.Dock="Right" Foreground="#06765C" Padding="8,4">查看验收副本 ↗</Button>

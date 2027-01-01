@@ -1,0 +1,68 @@
+<Window x:Class="LogicForge.AgentWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="序匠 · 本机 Agent" FontFamily="Microsoft YaHei UI"
+ FontSize="14" Foreground="#162D49" WindowStartupLocation="CenterOwner" Width="1080" Height="782" MinWidth="890" MinHeight="605">
+ <Window.Resources>
+  <ResourceDictionary>
+   <ResourceDictionary.MergedDictionaries><ResourceDictionary Source="Industrial.xaml"/></ResourceDictionary.MergedDictionaries>
+   <Style x:Key="Input" TargetType="TextBox">
+    <Setter Property="FontSize" Value="14"/><Setter Property="Padding" Value="10,8"/>
+    <Setter Property="BorderBrush" Value="#BDD2EC"/><Setter Property="Background" Value="#F8FBFF"/>
+    <Setter Property="Foreground" Value="#193759"/>
+   </Style>
+  </ResourceDictionary>
+ </Window.Resources>
+ <Grid Background="{StaticResource Sky}">
+  <DockPanel x:Name="Surface" Margin="22,17,22,14">
+   <DockPanel DockPanel.Dock="Top" Margin="4,0,4,15">
+    <Border DockPanel.Dock="Right" Background="#DBF5F1" Padding="12,6" CornerRadius="10">
+     <TextBlock Text="本机分析  ·  不调用模型" Foreground="#106657" VerticalAlignment="Center" FontSize="13"/>
+    </Border>
+    <StackPanel Orientation="Horizontal">
+     <Path Style="{StaticResource Glyph}" Data="{StaticResource GraphIcon}" Width="22" Height="22" Stroke="#205DE4"/>
+     <TextBlock Text="故障诊断与仿真验证" FontSize="22" FontWeight="Bold"/>
+     <TextBlock Text="Agent 3.0  α10" Foreground="#4F6A91" FontSize="13" VerticalAlignment="Center" Margin="14,2,0,0"/>
+    </StackPanel>
+   </DockPanel>
+   <DockPanel DockPanel.Dock="Bottom" Margin="4,12,4,0">
+    <Button DockPanel.Dock="Right" Content="关闭" IsCancel="True" Click="CloseWindow" Style="{StaticResource Secondary}"/>
+    <Button x:Name="Output" DockPanel.Dock="Right" Content="打开证据目录" IsEnabled="False" Margin="0,0,10,0" Click="ShowOutput"/>
+    <TextBlock x:Name="Footer" Text="只分析文件。装载和运行由单独审批的本机仿真宿主执行。" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+   </DockPanel>
+   <Grid>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="285"/><ColumnDefinition Width="15"/><ColumnDefinition/></Grid.ColumnDefinitions>
+    <Border Style="{StaticResource Panel}" Padding="16">
+     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel x:Name="Inputs">
+       <TextBlock Text="01    现场问题" FontWeight="DemiBold" FontSize="16" Margin="0,0,0,10"/>
+       <Button x:Name="PickIndex" Content="选择工程快照  ·  index.json" Click="ChooseSnapshot" Style="{StaticResource Secondary}" FontSize="13"/>
+       <TextBlock x:Name="SourceName" Margin="0,6,0,10" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis" Text="支持已经采集的离线快照"/>
+       <TextBox x:Name="Station" Style="{StaticResource Input}" ToolTip="PLC 名称，留空时从描述识别" MaxLength="128"/>
+       <TextBlock Text="站名可留空。请在问题中写明变量或地址。" FontSize="12" Foreground="#516788" TextWrapping="Wrap" Margin="0,6,0,8"/>
+       <TextBox x:Name="Goal" Style="{StaticResource Input}" MinHeight="75" MaxHeight="110" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" MaxLength="1024"/>
+       <Button x:Name="Samples" Click="ChooseObservations" Content="＋  添加观测样本（可选）" FontSize="13" Margin="0,4" ToolTip="JSON 文件，只接受 probes 或 sequence。再次点击移除。"/>
+       <Button x:Name="Diagnose" Content="运行本机诊断" Style="{StaticResource Primary}" Click="RunDiagnosis"/>
+       <Border Height="1" Background="#D9E6F5" Margin="0,16"/>
+       <TextBlock Text="02    PLCSIM V18" FontWeight="DemiBold" FontSize="16"/>
+       <TextBlock Text="选择历史 plan.json 查看触发沿、调用顺序与清零证据。设计试验只生成本机文件。" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,7,0,10"/>
+       <Button x:Name="Design" Content="设计五次扫描试验" IsEnabled="False" Style="{StaticResource Secondary}" Click="DesignTrial"/>
+       <Button x:Name="Verify" Content="选择已有试验并复核" ToolTip="选择可信的本机 plan.json，可不先选快照" Style="{StaticResource Primary}" Margin="0,9,0,0" Click="VerifyTrial"/>
+      </StackPanel>
+     </ScrollViewer>
+    </Border>
+    <Border Grid.Column="2" Style="{StaticResource Panel}" Padding="20,17">
+     <DockPanel>
+      <TextBlock DockPanel.Dock="Top" x:Name="Stage" Text="等待选择快照" FontSize="13" Foreground="#185ACB" FontWeight="DemiBold"/>
+      <TextBlock DockPanel.Dock="Top" x:Name="Headline" Text="从一个可核对的现象开始" Margin="0,7,0,10" FontWeight="Bold" FontSize="19" TextTrimming="CharacterEllipsis"/>
+      <ProgressBar DockPanel.Dock="Top" x:Name="Progress" Height="3" IsIndeterminate="True" Visibility="Collapsed"/>
+      <ScrollViewer VerticalScrollBarVisibility="Auto" x:Name="ReportScroll">
+       <StackPanel>
+        <Grid x:Name="Rows" Visibility="Collapsed" Margin="0,0,8,14"/>
+        <TextBox x:Name="Details" IsReadOnly="True" IsReadOnlyCaretVisible="True" TextWrapping="Wrap" BorderThickness="0" Padding="0,4" Background="Transparent" Foreground="#2D4666" FontSize="14" TextBlock.LineHeight="24"/>
+       </StackPanel>
+      </ScrollViewer>
+     </DockPanel>
+    </Border>
+   </Grid>
+  </DockPanel>
+ </Grid>
+</Window>

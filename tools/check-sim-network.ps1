@@ -23,7 +23,9 @@ function Read-LadderExport([string]$File) {
         $xml.XmlResolver = $null
         $xml.Load($reader)
         $fc = @($xml.SelectNodes('/Document/SW.Blocks.FC'))
-        if ($fc.Count -ne 1 -or $fc[0].AttributeList.ProgrammingLanguage -cne 'LAD') { throw "Expected one LAD FC" }
+        if ($xml.Document.Engineering.version -cne 'V18' -or
+            @($xml.SelectNodes('/Document/*[starts-with(name(), "SW.")]')).Count -ne 1 -or
+            $fc.Count -ne 1 -or $fc[0].AttributeList.ProgrammingLanguage -cne 'LAD') { throw "Expected one LAD FC" }
         $stream.Position = 0
         return @{
             Document = $xml
@@ -53,8 +55,6 @@ if ($PSCmdlet.ParameterSetName -eq 'Draft') {
     if (!$DraftPair -or $job.profile -cne 'LF_Proof/v2' -or
         $job.designHash -cnotmatch '^[0-9a-f]{64}$' -or
         (Get-FileHash -LiteralPath (Join-Path $root 'design.json')).Hash -ne $job.designHash -or
-        $src.Document.Document.Engineering.version -cne 'V18' -or
-        @($src.Document.SelectNodes('/Document/*[starts-with(name(), "SW.")]')).Count -ne 1 -or
         (Test-Path -LiteralPath $folder)) { throw 'Expected a fresh V18 trial and one source FC' }
 }
 foreach ($variant in 'Ref','Mut') {

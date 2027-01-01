@@ -267,3 +267,111 @@ test("审批绑定 7 个导出，拒绝旧实例和审批后的网络变化", (t
     /回读/,
   );
 });
+
+const desktop = require("../tiaxmz-tgdwjp/scripts/desk-agent.cjs");
+function invokeDesktop(home, message) {
+  // No PowerShell, MCP, or model executables on PATH for offline analysis.
+  const r = require("node:child_process").spawnSync(
+    process.execPath,
+    [require.resolve("../tiaxmz-tgdwjp/scripts/desk-agent.cjs")],
+    {
+      input: JSON.stringify(message),
+      encoding: "utf8",
+      env: { ...process.env, HOME: home, USERPROFILE: home, PATH: "" },
+      windowsHide: true,
+    },
+  );
+  assert.ifError(r.error);
+  const answer = JSON.parse(r.stdout);
+  assert.equal(r.status, answer.state === "error" ? 1 : 0, r.stderr);
+  return answer;
+}
+
+test("桌面诊断锁定站点与目标，合成预演无采集值或仿真副作用", (t) => {
+  const { root, src } = fixture(t);
+  const task = {
+    action: "diagnose", indexFile: path.join(src, "index.json"),
+    goal: "Yield", plc: "Demo",
+  };
+  const d = invokeDesktop(root, task);
+  assert.equal(d.term, "Yield", d.detail);
+  assert.equal(d.canDesign, true);
+  assert.match(d.detail, /OB1 N1 → FC27 N1.*OB1 N2 → FC36 N1/s);
+  const report = load(path.join(d.out, "diagnosis.json"));
+  assert.equal(report.localOnly, true);
+  assert.equal(report.chain.binding.intermediate, "Pieces");
+  const design = { ...task, action: "design", term: d.term, index: d.index };
+  const preview = invokeDesktop(root, design);
+  assert.equal(preview.state, "preview", preview.detail);
+  assert.ok(preview.scans.every((s) => !s.observed));
+  assert.ok(!fs.existsSync(path.join(path.dirname(preview.plan), "capture.json")));
+  assert.equal(invokeDesktop(root, { ...design, term: "Pieces" }).state, "error");
+  assert.equal(invokeDesktop(root, { ...task, index: "stale" }).state, "error");
+  assert.equal(chain.prepare(src, path.join(root, "other"), "Demo", "Pieces").state, "needs_input");
+  for (const action of ["mimo", "apply", "download", "run"])
+    assert.throws(() => desktop.request({ action }), /仅允许本机/);
+  const sample = path.join(root, "data.json");
+  write(sample, { probes: { rows: [] }, mode: "apply" });
+  assert.throws(() => desktop.request({ ...task, observations: sample }), /样本/);
+  const verify = { action: "verify", plan: preview.plan, indexFile: task.indexFile };
+  for (const mismatch of [{ plc: "Other" }, { term: "Pieces" }, { planId: "other" }, { index: "stale" }])
+    assert.throws(() => desktop.request({ ...verify, ...mismatch }), /混用/);
+});
+
+test("观测样本可排除假设，旧诊断变化后拒绝关联复核", (t) => {
+  const { root, src, file } = fixture(t);
+  const observations = path.join(root, "probes.json");
+  write(observations, { probes: { source: "synthetic", rows: [
+    { inputs: { Reject: 2, Accept: 8, Pieces: 3 }, observed: 30, expected: 30 },
+    { inputs: { Reject: 3, Accept: 7, Pieces: 6 }, observed: 60, expected: 60 },
+  ] } });
+  const d = invokeDesktop(root, {
+    action: "diagnose", indexFile: path.join(src, "index.json"),
+    goal: "Yield", plc: "Demo", observations,
+  });
+  assert.match(d.detail, /合成样本检验/);
+  assert.match(d.detail, /排除/);
+  const verify = { action: "verify", plan: file("plan.json"), diagnosis: d.diagnosis };
+  assert.match(invokeDesktop(root, verify).detail, /capture.json/);
+  fs.appendFileSync(path.join(d.out, "diagnosis.json"), " ");
+  assert.match(invokeDesktop(root, verify).detail, /诊断报告已变化/);
+});
+
+test("桌面复核逐项验证审批导出、双读、停止、时序及实例身份", (t) => {
+  const { plan } = fixture(t);
+  const c = capture(plan), r = sim.verify(plan, c);
+  const files = { "OB1.xml": sha("OB") };
+  const events = [
+    "review", "approved", "registered", "ready", "running",
+    "sample", "sample", "stop_required", "stopped", "matched",
+  ].map((stage, i) => ({
+    stage, runId: plan.runId, planId: c.planId,
+    time: new Date(Math.max(0, i - 5) * 1000).toISOString(),
+    instance: c.instance,
+  }));
+  Object.assign(events[0], { prior: [], exportsAtReview: files });
+  c.samples.forEach((sample, i) => Object.assign(events[5 + i], {
+    index: i + 1, hash: sha(JSON.stringify(sample.rows)),
+  }));
+  Object.assign(events[9], { firstDifference: 1, failures: [] });
+  const audit = (e) => desktop.audit(e, plan, c, r, files);
+  assert.equal(audit(events), true);
+  for (const change of [
+    (e) => e.splice(8, 1),
+    (e) => (e[1].runId = "other"),
+    (e) => (e[2].planId = "stale"),
+    (e) => (e[8].instance = "other"),
+    (e) => e[0].prior.push(" FIXTURE "),
+    (e) => (e[0].exportsAtReview["OB1.xml"] = sha("changed")),
+    (e) => delete e[0].exportsAtReview,
+    (e) => (e[6].hash = "wrong"),
+    (e) => (e[5].time = e[6].time),
+    (e) => (e[7].error = "discarded"),
+    (e) => (e[9].firstDifference = 2),
+    (e) => (e[9].time = e[0].time),
+  ]) {
+    const altered = structuredClone(events);
+    change(altered);
+    assert.throws(() => audit(altered));
+  }
+});
